@@ -1,33 +1,22 @@
 # TallyKhata Pro 📒✨
 
 [![GitHub Repo](https://img.shields.io/badge/GitHub-Tally--Khata--Pro-181717.svg?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro)
+[![Latest Release](https://img.shields.io/github/v/release/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/releases)
 [![Stars](https://img.shields.io/github/stars/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/stargazers)
-[![Forks](https://img.shields.io/github/forks/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/network/members)
-[![Issues](https://img.shields.io/github/issues/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/issues)
-[![Platform](https://img.shields.io/badge/Platform-Android-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
-[![Language](https://img.shields.io/badge/Kotlin-2.0+-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0+-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
+[![Language](https://img.shields.io/badge/Kotlin-2.2+-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
 [![Database](https://img.shields.io/badge/Storage-Room%20DB-009688.svg?style=flat)](https://developer.android.com/training/data-storage/room)
 [![Design](https://img.shields.io/badge/Style-Material%20Design%203-FF7043.svg?style=flat)](https://m3.material.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE)
 
 > **TallyKhata Pro** is a modern, offline-first digital ledger, bookkeeping, and customer credit management Android application built with Kotlin and Jetpack Compose. Engineered for shopkeepers, small business owners, freelancers, and individuals seeking private, fast, and reliable financial accounting.
-
----
-
-### 📥 Direct APK Download
-> 🚀 **Ready-to-install APK included right in this repository!** You do not need Android Studio or any developer tools to run the app.  
-> 👉 **[Download `tallykhata-debug.apk` (Latest Build)](https://github.com/tufaful/Tally-Khata-Pro/raw/main/tallykhata-debug.apk)**  
-> 
-> Simply download the APK file directly to your Android device, tap to install, and start managing your ledgers immediately!
-
----
 
 ## 📌 Table of Contents
 - [Overview](#-overview)
 - [Key Features](#-key-features)
 - [How to Install & Run](#-how-to-install--run)
-  - [Option 1: Direct APK Install (Instant - Recommended)](#-option-1-direct-apk-install-instant---recommended)
+  - [Option 1: Install from GitHub Releases](#-option-1-install-from-github-releases)
   - [Option 2: Build from Source (For Developers)](#-option-2-build-from-source-for-developers)
 - [Tech Stack & Architecture](#-tech-stack--architecture)
 - [Project Structure](#-project-structure)
@@ -56,25 +45,26 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 | **Multi-Khata Management** | Organize separate ledgers for multiple stores, wholesale businesses, or personal accounts. |
 | **Customer Credit Ledger** | Keep detailed records of balances, contact numbers, transaction history, and custom notes. |
 | **Smart Voice Entry** | Speech-to-text input to rapidly record sales, payments, and credit entries on the go. |
-| **Digital Memo & Voucher** | One-tap digital receipt preview with instant sharing to messaging apps. |
+| **Digital Memo & Voucher** | One-tap digital PDF receipt generation with instant sharing to messaging apps. |
+| **CSV & Report Export** | Export filtered transaction history and reports safely with formula-injection protection. |
 | **Recycle Bin (Trash)** | Soft-delete protection allowing 30-day recovery of deleted customers and transactions. |
 | **Audit Logs & History** | Comprehensive chronological timeline of all ledger edits and entry changes. |
-| **Automated & Manual Backup** | Create timestamped local database backups with one-tap restore capability. |
-| **PIN Lock Security** | Protect sensitive financial records behind a 4-digit master PIN. |
+| **Automated & Manual Backup** | Create timestamped local database backups verified with SHA-256 checksums. |
+| **Harden PIN Lock Security** | Salted PBKDF2-HMAC-SHA256 PIN hashing with persistent brute-force lockout. |
+| **Privacy Mode & Screen Guard** | Mask financial balances in public and block screenshots/task-switcher previews via `FLAG_SECURE`. |
 | **Material Design 3** | Modern UI supporting dynamic system color schemes, light mode, and dark mode. |
 
 ---
 
 ## 💻 How to Install & Run
 
-### 📲 Option 1: Direct APK Install (Instant - Recommended)
-A pre-built, ready-to-use debug APK is included directly in the root of this repository: **[`tallykhata-debug.apk`](https://github.com/tufaful/Tally-Khata-Pro/raw/main/tallykhata-debug.apk)**.
+### 📲 Option 1: Install from GitHub Releases
 
 1. **Download the APK:**
-   * On your Android phone, tap: **[Download `tallykhata-debug.apk`](https://github.com/tufaful/Tally-Khata-Pro/raw/main/tallykhata-debug.apk)**.
-   * Or download it on your PC and transfer the file to your phone via USB or messaging.
+   * On your Android phone, visit: **[GitHub Releases](https://github.com/tufaful/Tally-Khata-Pro/releases)**.
+   * Tap on the latest release and download the `TallyKhataPro-vX.X.X-release.apk` (or debug build).
 2. **Install on Phone:**
-   * Open your phone's **Files** or **Downloads** app and tap `tallykhata-debug.apk`.
+   * Open your phone's **Files** or **Downloads** app and tap the downloaded APK file.
    * If prompted by Android with *"Install unknown apps"*, tap **Settings** and grant permission for your browser or file manager.
    * Tap **Install**.
 3. **Launch:**
@@ -88,9 +78,9 @@ A pre-built, ready-to-use debug APK is included directly in the root of this rep
 - **Android Studio:** Ladybug (2024.2+) or newer
 - **JDK:** OpenJDK 17 or 21
 - **Android SDK:**
-  - `minSdk`: 26 (Android 8.0 Oreo)
-  - `targetSdk`: 35 (Android 15)
-  - `compileSdk`: 35
+  - `minSdk`: 24 (Android 7.0 Nougat)
+  - `targetSdk`: 36 (Android 16)
+  - `compileSdk`: 36
 
 #### Steps to Build
 
@@ -114,64 +104,74 @@ A pre-built, ready-to-use debug APK is included directly in the root of this rep
 
 3. **Build the Debug APK:**
    ```bash
-   gradle assembleDebug
+   ./gradlew assembleDebug
    ```
    The compiled APK will be generated at:
    `app/build/outputs/apk/debug/app-debug.apk`
 
 4. **Run Unit Tests:**
    ```bash
-   gradle :app:testDebugUnitTest
+   ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.ExampleUnitTest"
    ```
-
----
 
 ## 🛠 Tech Stack & Architecture
 
 - **Language:** [Kotlin](https://kotlinlang.org/) (Coroutines, StateFlow, Flow)
 - **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3)
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) with Clean Unidirectional Data Flow
-- **Local Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs and TypeConverters
+- **Local Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs, TypeConverters, and atomic transactions
 - **Preferences:** [Jetpack DataStore](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences & security states
-- **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, Dispatchers.IO)
-- **Build System:** Gradle (Kotlin DSL - `.gradle.kts`)
+- **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, Dispatchers.IO, Dispatchers.Default)
+- **Build System:** Gradle (Kotlin DSL - `.gradle.kts`) with R8 code and resource shrinking for release builds
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-app/src/main/java/com/example/tallykhata/
+app/src/main/java/com/example/
 ├── data/
-│   ├── database/
-│   │   ├── AppDatabase.kt          # Room database configuration
-│   │   ├── KhataDao.kt              # Khata, Customer, Transaction & Trash DAOs
-│   │   └── Converters.kt            # Type converters for dates and enums
-│   ├── model/                      # Entities (Khata, Customer, Transaction, AuditLog, Trash)
-│   ├── repository/                 # Repository layer isolating Room operations
-│   └── preferences/                # User preferences (PIN, language, theme, onboarding)
+│   ├── dao/                       # Khata, Customer, Transaction & Reminder DAOs
+│   ├── database/                  # Room database configuration & converters
+│   ├── model/                     # Entities (Khata, Customer, Transaction, Reminder, AuditLog)
+│   ├── preferences/               # Salted PIN hashing, DataStore preferences & lockout state
+│   └── repository/                # Repository layer with atomic db.withTransaction operations
+├── domain/
+│   ├── backup/                    # LocalBackupManager with SHA-256 verification & path confinement
+│   ├── csv/                       # CsvExportHelper with spreadsheet formula injection protection
+│   ├── pdf/                       # ReceiptPdfGenerator for digital voucher exports
+│   └── security/                  # PBKDF2 hashing, phone/filename sanitizers & path verifiers
 ├── ui/
-│   ├── components/                 # Reusable buttons, cards, dialogs & app bars
-│   ├── navigation/                 # Navigation destinations, routes & backstack
-│   ├── screens/
-│   │   ├── onboarding/             # Initial setup & preferences
-│   │   ├── dashboard/              # Summary cards, net balance, khata overview
-│   │   ├── customers/              # Customer listing, search, credit tracking
-│   │   ├── transactions/           # Transaction creation, voice entry, receipt preview
-│   │   ├── trash/                  # Recycle bin and data restoration
-│   │   ├── audit/                  # Audit log and activity history
-│   │   └── settings/               # PIN protection, backup & restore, theme
-│   └── theme/                      # M3 ColorScheme, Typography, Shapes
-└── viewmodel/                      # MainViewModel & business logic handlers
+│   ├── backup/                    # Backup and restore management screen
+│   ├── common/                    # Shared M3 cards, buttons, badges, and components
+│   ├── customer/                  # Customer detail, credit history, and ledger view
+│   ├── home/                      # Dashboard summary cards, khata switcher, customer list
+│   ├── navigation/                # Type-safe navigation routes & NavHost
+│   ├── receipt/                   # Digital receipt preview & share dialog
+│   ├── reminders/                 # Due payment reminders screen
+│   ├── reports/                   # Financial reports, charts, CSV & PDF export
+│   ├── security/                  # PinLockScreen with live lockout countdown timer
+│   ├── settings/                  # App preferences, theme, PIN configuration & backup
+│   ├── theme/                     # M3 ColorScheme, Typography, Shapes
+│   ├── trash/                     # Recycle bin with 30-day restore/cleanup
+│   └── MainViewModel.kt           # Central state holder with background calculation
+└── MainActivity.kt                # WindowManager FLAG_SECURE & lifecycle-aware locking
 ```
 
 ---
 
 ## 🔒 Privacy & Security
 
-- **Local Storage Only:** Data is stored exclusively in a secure, local Room SQLite database on your device.
-- **PIN Lock Protection:** Optional 4-digit master PIN lock prevents unauthorized app access when your phone is unlocked.
-- **Zero Third-Party Trackers:** No analytics SDKs, ad networks, or external telemetry libraries.
+TallyKhata Pro is engineered with strict privacy safeguards:
+
+- **100% On-Device Storage:** All financial records reside strictly in a local SQLite Room database.
+- **Salted PBKDF2-HMAC-SHA256 PIN Hashing:** Passcodes are derived with unique 16-byte random salts and 100,000 iterations. Plaintext PINs are never persisted or exposed.
+- **Persistent Brute-Force Lockout:** Repeated wrong PIN attempts trigger an automatic exponential backoff lockout preserved across app restarts.
+- **Task Switcher & Screenshot Guard:** Dynamic `FLAG_SECURE` blocks screen capture and obscures financial figures in Android's Recents screen when PIN Lock or Privacy Mode is active.
+- **Integrity-Verified Backups:** Backup files enforce directory boundary confinement, strict size caps, and SHA-256 payload checksum validation.
+- **Spreadsheet Formula Injection Defense:** CSV exports sanitize leading formula triggers (`=`, `+`, `-`, `@`) and apply RFC-4180 quote escaping.
+- **Strict FileProvider Scoping:** Shareable content is confined strictly to temporary cache directories with automatic 24-hour cleanup.
+- **Disabled Cloud Backup Extraction:** Unencrypted Android OS system backups and device transfers are explicitly disabled for ledger and preference files.
 
 ---
 
