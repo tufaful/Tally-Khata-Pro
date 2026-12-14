@@ -98,7 +98,7 @@ fun HomeScreen(
     onReminderClick: () -> Unit
 ) {
     val isBangla = language == AppLanguage.BANGLA
-    val customerMap = customers.associateBy { it.id }
+    val customerMap = remember(customers) { customers.associateBy { it.id } }
     var selectedChartDayIndex by remember { mutableStateOf<Int?>(null) }
 
     Column(
@@ -623,7 +623,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(recentTransactions) { txn ->
+                items(recentTransactions, key = { it.id }) { txn ->
                     val customer = customerMap[txn.customerId]
                     val customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer"
                     TransactionRow(

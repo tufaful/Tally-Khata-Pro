@@ -443,7 +443,11 @@ fun TransactionRow(
             // Right side amount and badge
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "${if (isCredit) "+ " else "- "}${BanglaUtils.formatTaka(transaction.amount, isBangla = isBangla, showSymbol = true)}",
+                    text = if (isPrivacyMode) {
+                        "••••••"
+                    } else {
+                        "${if (isCredit) "+ " else "- "}${BanglaUtils.formatTaka(transaction.amount, isBangla = isBangla, showSymbol = true)}"
+                    },
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Black,
                     color = primaryColor

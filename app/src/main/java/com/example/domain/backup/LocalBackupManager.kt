@@ -9,6 +9,8 @@ import com.example.data.entities.KhataEntity
 import com.example.data.entities.ReminderEntity
 import com.example.data.entities.TransactionEntity
 import com.example.data.repository.TallyRepository
+import com.example.domain.model.TransactionType
+import com.example.domain.security.SecurityUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -42,6 +44,49 @@ object LocalBackupManager {
     private const val DIRECTORY_NAME = "TallyKhata"
     private const val FILE_PREFIX = "tally_backup_"
     private const val FILE_EXTENSION = ".json"
+    private const val EXPECTED_APP_ID = "TallyKhataPro"
+    private const val MAX_BACKUP_FILE_BYTES = 25L * 1024L * 1024L // 25 MB safety cap
+    private const val MAX_RECORD_COUNT = 100_000
+
+    private val tlTimestampFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+    }
+
+    private val tlDisplayDateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
+    }
+
+    /**
+     * Returns all allowed backup directories for canonical path confinement checks.
+     */
+    private fun getAllowedBackupDirectories(context: Context): List<File> {
+        val dirs = mutableListOf<File>()
+        try {
+            dirs.add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), DIRECTORY_NAME))
+        } catch (_: Exception) { }
+        try {
+            dirs.add(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DIRECTORY_NAME))
+        } catch (_: Exception) { }
+        try {
+            context.getExternalFilesDir(DIRECTORY_NAME)?.let { dirs.add(it) }
+        } catch (_: Exception) { }
+        dirs.add(File(context.filesDir, "backups"))
+        return dirs
+    }
+
+    /**
+     * Verifies that [file] is a regular TallyKhata backup file strictly inside an allowed
+     * backup directory, preventing path traversal and arbitrary file read/delete.
+     */
+    fun isAllowedBackupFile(context: Context, file: File): Boolean {
+        val name = file.name
+        if (!name.startsWith(FILE_PREFIX) || !name.endsWith(FILE_EXTENSION)) {
+            return false
+        }
+        return getAllowedBackupDirectories(context).any { dir ->
+            SecurityUtils.isFileInsideDirectory(file, dir)
+        }
+    }
 
     /**
      * Dedicated public backup directory on external storage:
@@ -55,9 +100,7 @@ object LocalBackupManager {
             if (tallyDocsDir.exists() || tallyDocsDir.mkdirs()) {
                 return tallyDocsDir
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        } catch (_: Exception) { }
 
         try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -65,9 +108,7 @@ object LocalBackupManager {
             if (tallyDownloadDir.exists() || tallyDownloadDir.mkdirs()) {
                 return tallyDownloadDir
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        } catch (_: Exception) { }
 
         val externalFiles = context.getExternalFilesDir(DIRECTORY_NAME)
         if (externalFiles != null && (externalFiles.exists() || externalFiles.mkdirs())) {
@@ -86,25 +127,30 @@ object LocalBackupManager {
             val legacyDir = File(context.filesDir, "backups")
             if (legacyDir.exists() && legacyDir.isDirectory) {
                 val publicDir = getPublicBackupDirectory(context)
+                if (legacyDir.canonicalPath == publicDir.canonicalPath) return
                 legacyDir.listFiles()?.forEach { file ->
-                    if (file.isFile && file.name.startsWith(FILE_PREFIX) && file.name.endsWith(FILE_EXTENSION)) {
+                    if (file.isFile &&
+                        file.name.startsWith(FILE_PREFIX) &&
+                        file.name.endsWith(FILE_EXTENSION) &&
+                        SecurityUtils.isFileInsideDirectory(file, legacyDir)
+                    ) {
                         val destFile = File(publicDir, file.name)
-                        if (!destFile.exists()) {
-                            file.copyTo(destFile, overwrite = true)
-                            MediaScannerConnection.scanFile(
-                                context,
-                                arrayOf(destFile.absolutePath),
-                                arrayOf("application/json"),
-                                null
-                            )
+                        if (SecurityUtils.isFileInsideDirectory(destFile, publicDir)) {
+                            if (!destFile.exists()) {
+                                file.copyTo(destFile, overwrite = false)
+                                MediaScannerConnection.scanFile(
+                                    context,
+                                    arrayOf(destFile.absolutePath),
+                                    arrayOf("application/json"),
+                                    null
+                                )
+                            }
+                            file.delete()
                         }
-                        file.delete()
                     }
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        } catch (_: Exception) { }
     }
 
     /**
@@ -118,7 +164,10 @@ object LocalBackupManager {
         // 1. Check primary Documents/TallyKhata
         if (publicDir.exists() && publicDir.isDirectory) {
             publicDir.listFiles()?.filter {
-                it.isFile && it.name.startsWith(FILE_PREFIX) && it.name.endsWith(FILE_EXTENSION)
+                it.isFile &&
+                    it.name.startsWith(FILE_PREFIX) &&
+                    it.name.endsWith(FILE_EXTENSION) &&
+                    SecurityUtils.isFileInsideDirectory(it, publicDir)
             }?.let { files.addAll(it) }
         }
 
@@ -128,16 +177,17 @@ object LocalBackupManager {
             val downloadTallyDir = File(downloadsDir, DIRECTORY_NAME)
             if (downloadTallyDir.exists() && downloadTallyDir.isDirectory && downloadTallyDir.canonicalPath != publicDir.canonicalPath) {
                 downloadTallyDir.listFiles()?.filter {
-                    it.isFile && it.name.startsWith(FILE_PREFIX) && it.name.endsWith(FILE_EXTENSION)
+                    it.isFile &&
+                        it.name.startsWith(FILE_PREFIX) &&
+                        it.name.endsWith(FILE_EXTENSION) &&
+                        SecurityUtils.isFileInsideDirectory(it, downloadTallyDir)
                 }?.forEach { f ->
                     if (files.none { it.name == f.name }) {
                         files.add(f)
                     }
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+        } catch (_: Exception) { }
 
         return files.sortedByDescending { it.lastModified() }
     }
@@ -149,7 +199,7 @@ object LocalBackupManager {
         migrateLegacyBackups(context)
         val files = getBackupFiles(context)
         for (file in files) {
-            val info = inspectBackupFile(file)
+            val info = inspectBackupFile(context, file)
             if (info != null && (info.customerCount > 0 || info.transactionCount > 0 || info.khataCount > 0)) {
                 return@withContext info
             }
@@ -167,10 +217,10 @@ object LocalBackupManager {
             val filesOnDisk = getBackupFiles(context)
             val existingInDb = repository.getAllBackupsSync()
 
-            // 1. Remove DB entries whose physical file was deleted from disk
+            // 1. Remove DB entries whose physical file was deleted from disk or outside allowed dirs
             for (dbEntry in existingInDb) {
                 val f = File(dbEntry.filePath)
-                if (!f.exists()) {
+                if (!f.exists() || !isAllowedBackupFile(context, f)) {
                     repository.deleteBackup(dbEntry)
                 }
             }
@@ -179,7 +229,7 @@ object LocalBackupManager {
             for (file in filesOnDisk) {
                 val alreadyTracked = existingInDb.any { it.fileName == file.name || it.filePath == file.absolutePath }
                 if (!alreadyTracked) {
-                    val preview = inspectBackupFile(file)
+                    val preview = inspectBackupFile(context, file)
                     if (preview != null) {
                         repository.recordBackup(
                             fileName = file.name,
@@ -193,10 +243,8 @@ object LocalBackupManager {
                 }
             }
 
-            // Return updated list
             repository.getAllBackupsSync()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             repository.getAllBackupsSync()
         }
     }
@@ -208,10 +256,7 @@ object LocalBackupManager {
             val transactions = repository.getAllTransactionsSync()
             val reminders = repository.getAllRemindersSync()
 
-            val rootJson = JSONObject()
-            rootJson.put("version", 1)
-            rootJson.put("app", "TallyKhataPro")
-            rootJson.put("timestamp", System.currentTimeMillis())
+            val payloadObj = JSONObject()
 
             // Khatas
             val kArray = JSONArray()
@@ -227,7 +272,7 @@ object LocalBackupManager {
                 obj.put("updatedAt", k.updatedAt)
                 kArray.put(obj)
             }
-            rootJson.put("khatas", kArray)
+            payloadObj.put("khatas", kArray)
 
             // Customers
             val cArray = JSONArray()
@@ -251,7 +296,7 @@ object LocalBackupManager {
                 obj.put("updatedAt", c.updatedAt)
                 cArray.put(obj)
             }
-            rootJson.put("customers", cArray)
+            payloadObj.put("customers", cArray)
 
             // Transactions
             val tArray = JSONArray()
@@ -273,7 +318,7 @@ object LocalBackupManager {
                 obj.put("updatedAt", t.updatedAt)
                 tArray.put(obj)
             }
-            rootJson.put("transactions", tArray)
+            payloadObj.put("transactions", tArray)
 
             // Reminders
             val rArray = JSONArray()
@@ -288,20 +333,42 @@ object LocalBackupManager {
                 obj.put("createdAt", r.createdAt)
                 rArray.put(obj)
             }
+            payloadObj.put("reminders", rArray)
+
+            val checksum = computePayloadChecksum(kArray, cArray, tArray, rArray)
+
+            val rootJson = JSONObject()
+            rootJson.put("version", 2)
+            rootJson.put("app", EXPECTED_APP_ID)
+            rootJson.put("timestamp", System.currentTimeMillis())
+            rootJson.put("checksum", checksum)
+            rootJson.put("khatas", kArray)
+            rootJson.put("customers", cArray)
+            rootJson.put("transactions", tArray)
             rootJson.put("reminders", rArray)
 
-            // Save to Public Documents/TallyKhata directory
+            // Save atomically (temp file -> rename) to Public Documents/TallyKhata directory
             val backupDir = getPublicBackupDirectory(context)
-            val timeStampStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val timeStampStr = tlTimestampFormat.get()!!.format(Date())
             val fileName = "${FILE_PREFIX}${timeStampStr}${FILE_EXTENSION}"
             val file = File(backupDir, fileName)
+            val tempFile = File(backupDir, ".${fileName}.tmp")
 
-            FileOutputStream(file).use { fos ->
-                fos.write(rootJson.toString(2).toByteArray(Charsets.UTF_8))
+            if (!SecurityUtils.isFileInsideDirectory(file, backupDir)) {
+                return@withContext null
+            }
+
+            FileOutputStream(tempFile).use { fos ->
+                // Compact JSON avoids 2x whitespace overhead for faster I/O and smaller backups
+                fos.write(rootJson.toString().toByteArray(Charsets.UTF_8))
                 fos.flush()
             }
 
-            // Trigger MediaScanner so the file immediately shows up in Files / PC
+            if (!tempFile.renameTo(file)) {
+                tempFile.copyTo(file, overwrite = true)
+                tempFile.delete()
+            }
+
             MediaScannerConnection.scanFile(
                 context,
                 arrayOf(file.absolutePath),
@@ -327,34 +394,33 @@ object LocalBackupManager {
                 transactionCount = transactions.size,
                 khataCount = khatas.size
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun deleteBackupFile(file: File): Boolean = withContext(Dispatchers.IO) {
+    suspend fun deleteBackupFile(context: Context, file: File): Boolean = withContext(Dispatchers.IO) {
         try {
+            if (!isAllowedBackupFile(context, file)) {
+                return@withContext false
+            }
             if (file.exists()) {
                 file.delete()
             } else {
                 true
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             false
         }
     }
 
-    suspend fun inspectBackupFile(file: File): BackupPreviewInfo? = withContext(Dispatchers.IO) {
+    suspend fun inspectBackupFile(context: Context, file: File): BackupPreviewInfo? = withContext(Dispatchers.IO) {
         try {
-            if (!file.exists()) return@withContext null
-            val fis = FileInputStream(file)
-            val jsonStr = fis.bufferedReader().use { it.readText() }
-            val root = JSONObject(jsonStr)
+            if (!isAllowedBackupFile(context, file)) return@withContext null
+            val root = readAndValidateBackupJson(file) ?: return@withContext null
 
             val timestamp = root.optLong("timestamp", file.lastModified())
-            val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(timestamp))
+            val dateStr = tlDisplayDateFormat.get()!!.format(Date(timestamp))
             val kCount = root.optJSONArray("khatas")?.length() ?: 0
             val cCount = root.optJSONArray("customers")?.length() ?: 0
             val tCount = root.optJSONArray("transactions")?.length() ?: 0
@@ -368,29 +434,38 @@ object LocalBackupManager {
                 transactionCount = tCount,
                 sizeBytes = file.length()
             )
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun parseBackupFile(file: File): BackupPayload? = withContext(Dispatchers.IO) {
+    suspend fun parseBackupFile(context: Context, file: File): BackupPayload? = withContext(Dispatchers.IO) {
         try {
-            if (!file.exists()) return@withContext null
-            val fis = FileInputStream(file)
-            val jsonStr = fis.bufferedReader().use { it.readText() }
-            val root = JSONObject(jsonStr)
+            if (!isAllowedBackupFile(context, file)) return@withContext null
+            val root = readAndValidateBackupJson(file) ?: return@withContext null
 
-            val khatas = mutableListOf<KhataEntity>()
             val kArray = root.optJSONArray("khatas") ?: JSONArray()
+            val cArray = root.optJSONArray("customers") ?: JSONArray()
+            val tArray = root.optJSONArray("transactions") ?: JSONArray()
+            val rArray = root.optJSONArray("reminders") ?: JSONArray()
+
+            if (kArray.length() > MAX_RECORD_COUNT ||
+                cArray.length() > MAX_RECORD_COUNT ||
+                tArray.length() > MAX_RECORD_COUNT ||
+                rArray.length() > MAX_RECORD_COUNT
+            ) {
+                return@withContext null
+            }
+
+            val khatas = ArrayList<KhataEntity>(kArray.length())
             for (i in 0 until kArray.length()) {
                 val o = kArray.getJSONObject(i)
                 khatas.add(
                     KhataEntity(
                         id = o.optLong("id"),
-                        name = o.optString("name", "খাতা"),
-                        description = o.optString("description", ""),
-                        businessName = o.optString("businessName", ""),
+                        name = SecurityUtils.sanitizeTextInput(o.optString("name", "খাতা"), 120).ifEmpty { "খাতা" },
+                        description = SecurityUtils.sanitizeTextInput(o.optString("description", ""), 300),
+                        businessName = SecurityUtils.sanitizeTextInput(o.optString("businessName", ""), 120),
                         isDefault = o.optBoolean("isDefault", false),
                         isDeleted = o.optBoolean("isDeleted", false),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
@@ -399,24 +474,23 @@ object LocalBackupManager {
                 )
             }
 
-            val customers = mutableListOf<CustomerEntity>()
-            val cArray = root.optJSONArray("customers") ?: JSONArray()
+            val customers = ArrayList<CustomerEntity>(cArray.length())
             for (i in 0 until cArray.length()) {
                 val o = cArray.getJSONObject(i)
                 customers.add(
                     CustomerEntity(
                         id = o.optLong("id"),
                         khataId = o.optLong("khataId", 1L),
-                        name = o.optString("name", "কাস্টমার"),
-                        phone = o.optString("phone", ""),
-                        address = o.optString("address", ""),
-                        businessName = o.optString("businessName", ""),
-                        notes = o.optString("notes", ""),
-                        photoUri = if (o.optString("photoUri").isEmpty()) null else o.optString("photoUri"),
+                        name = SecurityUtils.sanitizeTextInput(o.optString("name", "কাস্টমার"), 120).ifEmpty { "কাস্টমার" },
+                        phone = SecurityUtils.sanitizeTextInput(o.optString("phone", ""), 30),
+                        address = SecurityUtils.sanitizeTextInput(o.optString("address", ""), 250),
+                        businessName = SecurityUtils.sanitizeTextInput(o.optString("businessName", ""), 120),
+                        notes = SecurityUtils.sanitizeTextInput(o.optString("notes", ""), 500),
+                        photoUri = sanitizeStoredUri(o.optString("photoUri", "")),
                         currentBalance = o.optLong("currentBalance", 0L),
-                        totalCredit = o.optLong("totalCredit", 0L),
-                        totalPayment = o.optLong("totalPayment", 0L),
-                        totalTransactions = o.optInt("totalTransactions", 0),
+                        totalCredit = o.optLong("totalCredit", 0L).coerceAtLeast(0L),
+                        totalPayment = o.optLong("totalPayment", 0L).coerceAtLeast(0L),
+                        totalTransactions = o.optInt("totalTransactions", 0).coerceAtLeast(0),
                         lastTransactionDate = if (o.optLong("lastTransactionDate") == 0L) null else o.optLong("lastTransactionDate"),
                         isDeleted = o.optBoolean("isDeleted", false),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
@@ -425,22 +499,27 @@ object LocalBackupManager {
                 )
             }
 
-            val transactions = mutableListOf<TransactionEntity>()
-            val tArray = root.optJSONArray("transactions") ?: JSONArray()
+            val transactions = ArrayList<TransactionEntity>(tArray.length())
             for (i in 0 until tArray.length()) {
                 val o = tArray.getJSONObject(i)
+                val rawType = o.optString("type", TransactionType.CREDIT.name)
+                val validType = if (rawType == TransactionType.PAYMENT.name) {
+                    TransactionType.PAYMENT.name
+                } else {
+                    TransactionType.CREDIT.name
+                }
                 transactions.add(
                     TransactionEntity(
                         id = o.optLong("id"),
                         khataId = o.optLong("khataId", 1L),
                         customerId = o.optLong("customerId"),
-                        type = o.optString("type", "CREDIT"),
-                        amount = o.optLong("amount", 0L),
+                        type = validType,
+                        amount = o.optLong("amount", 0L).coerceAtLeast(0L),
                         previousBalance = o.optLong("previousBalance", 0L),
                         newBalance = o.optLong("newBalance", 0L),
-                        note = o.optString("note", ""),
-                        category = o.optString("category", ""),
-                        attachmentUri = if (o.optString("attachmentUri").isEmpty()) null else o.optString("attachmentUri"),
+                        note = SecurityUtils.sanitizeTextInput(o.optString("note", ""), 500),
+                        category = SecurityUtils.sanitizeTextInput(o.optString("category", ""), 80),
+                        attachmentUri = sanitizeStoredUri(o.optString("attachmentUri", "")),
                         date = o.optLong("date", System.currentTimeMillis()),
                         isDeleted = o.optBoolean("isDeleted", false),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
@@ -449,8 +528,7 @@ object LocalBackupManager {
                 )
             }
 
-            val reminders = mutableListOf<ReminderEntity>()
-            val rArray = root.optJSONArray("reminders") ?: JSONArray()
+            val reminders = ArrayList<ReminderEntity>(rArray.length())
             for (i in 0 until rArray.length()) {
                 val o = rArray.getJSONObject(i)
                 reminders.add(
@@ -459,7 +537,7 @@ object LocalBackupManager {
                         khataId = o.optLong("khataId", 1L),
                         customerId = o.optLong("customerId"),
                         dateTime = o.optLong("dateTime"),
-                        note = o.optString("note", ""),
+                        note = SecurityUtils.sanitizeTextInput(o.optString("note", ""), 300),
                         completed = o.optBoolean("completed", false),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis())
                     )
@@ -467,15 +545,73 @@ object LocalBackupManager {
             }
 
             BackupPayload(khatas, customers, transactions, reminders)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun restoreFromFile(file: File, repository: TallyRepository, merge: Boolean): BackupPayload? = withContext(Dispatchers.IO) {
-        val payload = parseBackupFile(file) ?: return@withContext null
+    suspend fun restoreFromFile(
+        context: Context,
+        file: File,
+        repository: TallyRepository,
+        merge: Boolean
+    ): BackupPayload? = withContext(Dispatchers.IO) {
+        val payload = parseBackupFile(context, file) ?: return@withContext null
         repository.restoreData(payload.khatas, payload.customers, payload.transactions, payload.reminders, merge)
         payload
+    }
+
+    private fun readAndValidateBackupJson(file: File): JSONObject? {
+        if (!file.exists() || !file.isFile) return null
+        val size = file.length()
+        if (size <= 0L || size > MAX_BACKUP_FILE_BYTES) return null
+
+        val jsonStr = FileInputStream(file).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val root = JSONObject(jsonStr)
+
+        // Verify expected app identifier
+        if (root.optString("app") != EXPECTED_APP_ID) {
+            return null
+        }
+
+        // Verify SHA-256 integrity checksum if present (v2+ backups); legacy v1 backups without checksum remain compatible
+        val storedChecksum = root.optString("checksum", "")
+        if (storedChecksum.isNotEmpty()) {
+            val kArray = root.optJSONArray("khatas") ?: JSONArray()
+            val cArray = root.optJSONArray("customers") ?: JSONArray()
+            val tArray = root.optJSONArray("transactions") ?: JSONArray()
+            val rArray = root.optJSONArray("reminders") ?: JSONArray()
+            val computed = computePayloadChecksum(kArray, cArray, tArray, rArray)
+            if (!SecurityUtils.constantTimeEquals(storedChecksum, computed)) {
+                return null
+            }
+        }
+
+        return root
+    }
+
+    private fun computePayloadChecksum(
+        khatas: JSONArray,
+        customers: JSONArray,
+        transactions: JSONArray,
+        reminders: JSONArray
+    ): String {
+        val canonical = StringBuilder()
+            .append(khatas.toString())
+            .append('|')
+            .append(customers.toString())
+            .append('|')
+            .append(transactions.toString())
+            .append('|')
+            .append(reminders.toString())
+            .toString()
+        return SecurityUtils.sha256Hex(canonical)
+    }
+
+    private fun sanitizeStoredUri(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        // Allow only content:// URIs for attachments/photos; block file:// or javascript:
+        return if (trimmed.startsWith("content://")) trimmed.take(500) else null
     }
 }

@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
+import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
@@ -267,9 +268,18 @@ fun CustomerDetailScreen(
                             containerColor = Color(0xFFE0F2F1),
                             testTag = "btn_call_customer",
                             onClick = {
-                                if (customer.phone.isNotEmpty()) {
-                                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${customer.phone}"))
-                                    context.startActivity(dialIntent)
+                                val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
+                                if (cleanPhone.isNotEmpty()) {
+                                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", cleanPhone, null))
+                                    try {
+                                        context.startActivity(dialIntent)
+                                    } catch (_: Exception) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "কল করার অ্যাপ পাওয়া যায়নি" else "No dialer app available",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 } else {
                                     Toast.makeText(
                                         context,
@@ -288,14 +298,15 @@ fun CustomerDetailScreen(
                             containerColor = Color(0xFFDBEAFE),
                             testTag = "btn_sms_customer",
                             onClick = {
-                                if (customer.phone.isNotEmpty()) {
+                                val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
+                                if (cleanPhone.isNotEmpty()) {
                                     val smsBody = "প্রিয় ${customer.name}, ${businessName}-এ আপনার বর্তমান বাকি ৳${customer.currentBalance}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।"
-                                    val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${customer.phone}")).apply {
+                                    val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", cleanPhone, null)).apply {
                                         putExtra("sms_body", smsBody)
                                     }
                                     try {
                                         context.startActivity(smsIntent)
-                                    } catch (e: Exception) {
+                                    } catch (_: Exception) {
                                         // Fallback general share
                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
@@ -456,7 +467,7 @@ fun CustomerDetailScreen(
                     )
                 }
             } else {
-                items(transactions) { txn ->
+                items(transactions, key = { it.id }) { txn ->
                     TransactionRow(
                         transaction = txn,
                         customerName = customer.name,

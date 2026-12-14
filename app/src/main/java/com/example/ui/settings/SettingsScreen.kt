@@ -57,9 +57,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.preferences.PinVerificationResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
 import com.example.ui.common.TallyHeader
@@ -81,6 +85,7 @@ fun SettingsScreen(
     onSetThemeMode: (AppThemeMode) -> Unit,
     onUpdateProfile: (businessName: String, ownerName: String, phone: String, address: String) -> Unit,
     onSetPinLock: (enabled: Boolean, pin: String) -> Unit,
+    onVerifyPin: (pin: String, onResult: (PinVerificationResult) -> Unit) -> Unit,
     onNavigateToBackup: () -> Unit,
     onNavigateToTrash: () -> Unit,
     onNavigateToAuditLogs: () -> Unit
@@ -90,6 +95,7 @@ fun SettingsScreen(
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var showDisablePinDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -266,7 +272,7 @@ fun SettingsScreen(
                                     if (isChecked) {
                                         showPinDialog = true
                                     } else {
-                                        onSetPinLock(false, "")
+                                        showDisablePinDialog = true
                                     }
                                 },
                                 modifier = Modifier.testTag("pin_lock_switch")
@@ -410,39 +416,137 @@ fun SettingsScreen(
         )
     }
 
-    // PIN Setup Dialog
+    // PIN Setup Dialog (masked input + confirmation)
     if (showPinDialog) {
         var newPin by remember { mutableStateOf("") }
+        var confirmPin by remember { mutableStateOf("") }
+        val pinsMatch = newPin.length == 4 && newPin == confirmPin
+        val showMismatch = confirmPin.length == 4 && newPin != confirmPin
+
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
             title = { Text(if (isBangla) "৪ ডিজিটের পিন কোড সেট করুন" else "Set 4-Digit PIN") },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (isBangla) "অ্যাপ খোলার সময় এই পিন প্রয়োজন হবে:" else "This PIN will be required to open the app:")
-                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = newPin,
-                        onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) newPin = it },
-                        placeholder = { Text("1234") },
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) newPin = it },
+                        label = { Text(if (isBangla) "নতুন পিন" else "New PIN") },
+                        placeholder = { Text("••••") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = confirmPin,
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) confirmPin = it },
+                        label = { Text(if (isBangla) "পিন নিশ্চিত করুন" else "Confirm PIN") },
+                        placeholder = { Text("••••") },
+                        singleLine = true,
+                        isError = showMismatch,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (showMismatch) {
+                        Text(
+                            text = if (isBangla) "পিন দুটি মেলেনি" else "PINs do not match",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newPin.length == 4) {
+                        if (pinsMatch) {
                             onSetPinLock(true, newPin)
                             showPinDialog = false
                         }
                     },
-                    enabled = newPin.length == 4
+                    enabled = pinsMatch
                 ) {
                     Text(if (isBangla) "পিন চালু করুন" else "Enable PIN")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPinDialog = false }) {
+                    Text(if (isBangla) "বাতিল" else "Cancel")
+                }
+            }
+        )
+    }
+
+    // Disable PIN Verification Dialog
+    if (showDisablePinDialog) {
+        var currentPinInput by remember { mutableStateOf("") }
+        var pinErrorMsg by remember { mutableStateOf<String?>(null) }
+        var isChecking by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { if (!isChecking) showDisablePinDialog = false },
+            title = { Text(if (isBangla) "পিন লক বন্ধ করুন" else "Disable PIN Lock") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (isBangla) "পিন লক বন্ধ করতে আপনার বর্তমান ৪ ডিজিটের পিন দিন:" else "Enter your current 4-digit PIN to disable PIN lock:")
+                    OutlinedTextField(
+                        value = currentPinInput,
+                        onValueChange = {
+                            if (it.length <= 4 && it.all { c -> c in '0'..'9' }) {
+                                currentPinInput = it
+                                pinErrorMsg = null
+                            }
+                        },
+                        placeholder = { Text("••••") },
+                        singleLine = true,
+                        isError = pinErrorMsg != null,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pinErrorMsg != null) {
+                        Text(
+                            text = pinErrorMsg!!,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (currentPinInput.length == 4 && !isChecking) {
+                            isChecking = true
+                            onVerifyPin(currentPinInput) { result ->
+                                isChecking = false
+                                when (result) {
+                                    is PinVerificationResult.Success -> {
+                                        onSetPinLock(false, "")
+                                        showDisablePinDialog = false
+                                    }
+                                    is PinVerificationResult.Invalid -> {
+                                        pinErrorMsg = if (isBangla) "ভুল পিন কোড" else "Incorrect PIN"
+                                        currentPinInput = ""
+                                    }
+                                    is PinVerificationResult.LockedOut -> {
+                                        pinErrorMsg = if (isBangla) "অতিরিক্ত ভুল চেষ্টা! কিছুক্ষণ পর চেষ্টা করুন" else "Too many attempts. Try again later."
+                                        currentPinInput = ""
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    enabled = currentPinInput.length == 4 && !isChecking
+                ) {
+                    Text(if (isBangla) "নিশ্চিত করুন" else "Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!isChecking) showDisablePinDialog = false }) {
                     Text(if (isBangla) "বাতিল" else "Cancel")
                 }
             }

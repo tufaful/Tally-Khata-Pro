@@ -10,6 +10,7 @@ import com.example.data.entities.CustomerEntity
 import com.example.data.entities.KhataEntity
 import com.example.data.entities.ReminderEntity
 import com.example.data.entities.TransactionEntity
+import com.example.data.preferences.PinVerificationResult
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.TallyRepository
 import com.example.domain.backup.BackupPreviewInfo
@@ -24,6 +25,7 @@ import com.example.domain.model.DashboardSummary
 import com.example.domain.model.ReceiptData
 import com.example.domain.model.TransactionType
 import com.example.domain.utils.BanglaUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,8 +33,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 
@@ -46,32 +50,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository = TallyRepository(db)
         preferences = UserPreferences(application)
 
-        // Ensure default Khata exists on launch and check for backups
-        viewModelScope.launch {
+        // Ensure default Khata exists, migrate any legacy plaintext PIN, and check for backups on background thread
+        viewModelScope.launch(Dispatchers.IO) {
+            preferences.migrateLegacyPinIfNeeded()
             repository.ensureDefaultKhata()
-            syncBackups()
             checkAutoRestoreOnLaunch()
         }
     }
 
-    // Preferences Flows
-    val language: StateFlow<AppLanguage?> = preferences.language
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    // Preferences Flows - Eagerly loaded with non-null defaults to prevent initial blank frame
+    val language: StateFlow<AppLanguage> = preferences.language
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.BANGLA)
 
-    val themeMode: StateFlow<AppThemeMode?> = preferences.themeMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val themeMode: StateFlow<AppThemeMode> = preferences.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppThemeMode.SYSTEM)
 
     val privacyMode: StateFlow<Boolean> = preferences.privacyMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val pinEnabled: StateFlow<Boolean?> = preferences.pinEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val pinEnabled: StateFlow<Boolean> = preferences.pinEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val pinCode: StateFlow<String> = preferences.pinCode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+    val pinLockoutUntil: StateFlow<Long> = preferences.pinLockoutUntil
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val isOnboardingDone: StateFlow<Boolean?> = preferences.isOnboardingDone
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
 
     val businessName: StateFlow<String> = preferences.businessName
@@ -127,14 +131,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) { list, query, filter, sort ->
         var result = list
 
-        // 1. Search Query
+        // 1. Search Query with zero string allocations
         if (query.isNotBlank()) {
-            val q = query.trim().lowercase()
+            val q = query.trim()
             result = result.filter {
-                it.name.lowercase().contains(q) ||
+                it.name.contains(q, ignoreCase = true) ||
                 it.phone.contains(q) ||
-                it.businessName.lowercase().contains(q) ||
-                it.notes.lowercase().contains(q)
+                it.businessName.contains(q, ignoreCase = true) ||
+                it.notes.contains(q, ignoreCase = true)
             }
         }
 
@@ -146,13 +150,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             CustomerFilter.SETTLED -> result.filter { it.currentBalance == 0L }
         }
 
-        // 3. Sort
+        // 3. Sort (zero-allocation case-insensitive comparison)
         when (sort) {
             CustomerSort.RECENT -> result.sortedByDescending { it.lastTransactionDate ?: it.createdAt }
             CustomerSort.BALANCE_HIGH_TO_LOW -> result.sortedByDescending { it.currentBalance }
-            CustomerSort.NAME_AZ -> result.sortedBy { it.name.lowercase() }
+            CustomerSort.NAME_AZ -> result.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Transactions for Active Khata
     val activeTransactions: StateFlow<List<TransactionEntity>> = activeKhataId.flatMapLatest { khataId ->
@@ -164,22 +169,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository.getRecentTransactions(khataId, 20)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Dashboard Summary Metrics
-    val dashboardSummary: StateFlow<DashboardSummary> = combine(
-        rawCustomers,
-        activeTransactions
-    ) { customers, transactions ->
-        var totalReceivable = 0L
-        var totalPayable = 0L
-
-        for (c in customers) {
-            if (c.currentBalance > 0) {
-                totalReceivable += c.currentBalance
-            } else if (c.currentBalance < 0) {
-                totalPayable += kotlin.math.abs(c.currentBalance)
-            }
-        }
-
+    // High-performance SQLite-aggregated Dashboard Summary Metrics
+    val dashboardSummary: StateFlow<DashboardSummary> = activeKhataId.flatMapLatest { khataId ->
         val startOfToday = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -195,73 +186,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-        var todayCredit = 0L
-        var todayPayment = 0L
-        var todayCount = 0
-
-        var monthCredit = 0L
-        var monthPayment = 0L
-        var monthCount = 0
-
-        for (t in transactions) {
-            if (t.date >= startOfToday) {
-                todayCount++
-                if (t.type == TransactionType.CREDIT.name) todayCredit += t.amount
-                else todayPayment += t.amount
-            }
-            if (t.date >= startOfMonth) {
-                monthCount++
-                if (t.type == TransactionType.CREDIT.name) monthCredit += t.amount
-                else monthPayment += t.amount
-            }
+        combine(
+            repository.getCustomerBalanceSummary(khataId),
+            repository.getTransactionSummarySince(khataId, startOfToday),
+            repository.getTransactionSummarySince(khataId, startOfMonth)
+        ) { balanceSummary, todayStats, monthStats ->
+            DashboardSummary(
+                totalReceivable = balanceSummary.totalReceivable,
+                totalPayable = balanceSummary.totalPayable,
+                todayCredit = todayStats.totalCredit,
+                todayPayment = todayStats.totalPayment,
+                totalCustomers = balanceSummary.totalCustomers,
+                todayTxnCount = todayStats.txnCount,
+                monthTxnCount = monthStats.txnCount,
+                monthCredit = monthStats.totalCredit,
+                monthPayment = monthStats.totalPayment
+            )
         }
-
-        DashboardSummary(
-            totalReceivable = totalReceivable,
-            totalPayable = totalPayable,
-            todayCredit = todayCredit,
-            todayPayment = todayPayment,
-            totalCustomers = customers.size,
-            todayTxnCount = todayCount,
-            monthTxnCount = monthCount,
-            monthCredit = monthCredit,
-            monthPayment = monthPayment
-        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DashboardSummary())
 
-    // Chart Data for Home Dashboard
+    // Optimized 7-Day Chart Data: single-pass O(N) bucketing on Dispatchers.Default
     val chartData: StateFlow<List<ChartBarData>> = combine(
-        activeTransactions,
-        language
-    ) { txns, lang ->
-        val isBangla = lang == AppLanguage.BANGLA
-        val result = mutableListOf<ChartBarData>()
-
-        // Generate 7 days in chronological order from 6 days ago up to today
-        for (i in 6 downTo 0) {
-            val startCal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -i)
+        activeKhataId.flatMapLatest { khataId ->
+            val sevenDaysAgo = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, -6)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
-            }
-            val endCal = Calendar.getInstance().apply {
-                timeInMillis = startCal.timeInMillis
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 59)
-                set(Calendar.SECOND, 59)
-                set(Calendar.MILLISECOND, 999)
-            }
+            }.timeInMillis
+            repository.getTransactionsSince(khataId, sevenDaysAgo)
+        },
+        language
+    ) { txns, lang ->
+        val isBangla = lang == AppLanguage.BANGLA
+        val startBounds = LongArray(7)
+        val endBounds = LongArray(7)
+        val dayLabels = arrayOfNulls<String>(7)
+        val fullDateLabels = arrayOfNulls<String>(7)
 
-            val startMs = startCal.timeInMillis
-            // For today (i == 0), include any transactions recorded for today or future timestamps of today
-            val endMs = if (i == 0) Long.MAX_VALUE else endCal.timeInMillis
+        val cal = Calendar.getInstance()
+        val nowMs = System.currentTimeMillis()
+        for (idx in 0 until 7) {
+            val daysAgo = 6 - idx
+            cal.timeInMillis = nowMs
+            cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val startMs = cal.timeInMillis
+            startBounds[idx] = startMs
 
-            val dayOfWeek = startCal.get(Calendar.DAY_OF_WEEK)
-            val dayLabel = when {
-                i == 0 -> if (isBangla) "আজ" else "Today"
-                i == 1 -> if (isBangla) "গতকাল" else "Y'day"
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            endBounds[idx] = if (daysAgo == 0) Long.MAX_VALUE else cal.timeInMillis
+
+            val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+            dayLabels[idx] = when {
+                daysAgo == 0 -> if (isBangla) "আজ" else "Today"
+                daysAgo == 1 -> if (isBangla) "গতকাল" else "Y'day"
                 else -> when (dayOfWeek) {
                     Calendar.SATURDAY -> if (isBangla) "শনি" else "Sat"
                     Calendar.SUNDAY -> if (isBangla) "রবি" else "Sun"
@@ -273,35 +259,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     else -> ""
                 }
             }
+            fullDateLabels[idx] = BanglaUtils.formatDate(startMs, isBangla)
+        }
 
-            val fullDateStr = BanglaUtils.formatDate(startMs, isBangla)
-
-            var dayCredit = 0L
-            var dayPayment = 0L
-
-            for (t in txns) {
-                if (t.date in startMs..endMs) {
+        val credits = LongArray(7)
+        val payments = LongArray(7)
+        val minStart = startBounds[0]
+        for (t in txns) {
+            if (t.date < minStart) continue
+            for (idx in 0 until 7) {
+                if (t.date >= startBounds[idx] && t.date <= endBounds[idx]) {
                     if (t.type == TransactionType.CREDIT.name) {
-                        dayCredit += t.amount
+                        credits[idx] += t.amount
                     } else {
-                        dayPayment += t.amount
+                        payments[idx] += t.amount
                     }
+                    break
                 }
             }
+        }
 
+        val result = ArrayList<ChartBarData>(7)
+        for (idx in 0 until 7) {
             result.add(
                 ChartBarData(
-                    label = dayLabel,
-                    creditAmount = dayCredit,
-                    paymentAmount = dayPayment,
-                    fullDateLabel = fullDateStr,
-                    timestamp = startMs,
-                    isToday = (i == 0)
+                    label = dayLabels[idx] ?: "",
+                    creditAmount = credits[idx],
+                    paymentAmount = payments[idx],
+                    fullDateLabel = fullDateLabels[idx] ?: "",
+                    timestamp = startBounds[idx],
+                    isToday = (idx == 6)
                 )
             )
         }
         result
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Reminders
     val pendingReminders: StateFlow<List<ReminderEntity>> = activeKhataId.flatMapLatest { khataId ->
@@ -339,7 +332,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun lockApp() {
-        _isAppUnlocked.value = false
+        if (pinEnabled.value) {
+            _isAppUnlocked.value = false
+        }
+    }
+
+    fun verifyPin(pin: String, onResult: (PinVerificationResult) -> Unit) {
+        viewModelScope.launch {
+            val result = preferences.verifyPin(pin)
+            onResult(result)
+        }
     }
 
     // Search and Filters
@@ -678,7 +680,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkAutoRestoreOnLaunch() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 if (repository.isDatabaseEmpty()) {
                     val latest = LocalBackupManager.getLatestBackupPreview(getApplication())
@@ -686,9 +688,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _detectedBackupForAutoRestore.value = latest
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            } catch (_: Exception) { }
         }
     }
 
@@ -697,9 +697,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun restoreFromAutoDetectedBackup(file: File, onSuccess: (() -> Unit)? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _isRestoringBackup.value = true
-            val payload = LocalBackupManager.restoreFromFile(file, repository, merge = false)
+            val payload = LocalBackupManager.restoreFromFile(getApplication(), file, repository, merge = false)
             if (payload != null) {
                 val primaryKhata = payload.khatas.firstOrNull { it.isDefault } ?: payload.khatas.firstOrNull()
                 if (primaryKhata != null) {
@@ -711,50 +711,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 preferences.setOnboardingDone(true)
                 _isAppUnlocked.value = true
                 _detectedBackupForAutoRestore.value = null
-                syncBackups()
-                onSuccess?.invoke()
+                LocalBackupManager.syncBackups(getApplication(), repository)
+                withContext(Dispatchers.Main) {
+                    onSuccess?.invoke()
+                }
             }
             _isRestoringBackup.value = false
         }
     }
 
     fun syncBackups() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             LocalBackupManager.syncBackups(getApplication(), repository)
         }
     }
 
     fun createBackup(onSuccess: ((BackupEntity) -> Unit)? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val result = LocalBackupManager.createBackup(getApplication(), repository)
-            syncBackups()
             if (result != null) {
-                onSuccess?.invoke(result)
+                withContext(Dispatchers.Main) {
+                    onSuccess?.invoke(result)
+                }
             }
         }
     }
 
     fun restoreBackup(file: File, merge: Boolean, onSuccess: (() -> Unit)? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             _isRestoringBackup.value = true
-            val payload = LocalBackupManager.restoreFromFile(file, repository, merge)
+            val payload = LocalBackupManager.restoreFromFile(getApplication(), file, repository, merge)
             if (payload != null) {
                 val primaryKhata = payload.khatas.firstOrNull { it.isDefault } ?: payload.khatas.firstOrNull()
                 if (primaryKhata != null) {
                     preferences.setActiveKhataId(primaryKhata.id)
                 }
-                syncBackups()
-                onSuccess?.invoke()
+                LocalBackupManager.syncBackups(getApplication(), repository)
+                withContext(Dispatchers.Main) {
+                    onSuccess?.invoke()
+                }
             }
             _isRestoringBackup.value = false
         }
     }
 
     fun deleteBackup(record: BackupEntity) {
-        viewModelScope.launch {
-            LocalBackupManager.deleteBackupFile(File(record.filePath))
-            repository.deleteBackup(record)
-            syncBackups()
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = LocalBackupManager.deleteBackupFile(getApplication(), File(record.filePath))
+            if (deleted) {
+                repository.deleteBackup(record)
+            }
         }
     }
 

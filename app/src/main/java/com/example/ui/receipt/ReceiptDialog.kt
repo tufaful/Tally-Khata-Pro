@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,9 +56,13 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.ReceiptData
 import com.example.domain.model.TransactionType
 import com.example.domain.pdf.ReceiptPdfGenerator
+import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.theme.CreditGreen
 import com.example.ui.theme.PaymentRed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ReceiptDialog(
@@ -66,6 +71,7 @@ fun ReceiptDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
     val isCredit = receipt.transactionType == TransactionType.CREDIT
 
@@ -267,9 +273,13 @@ fun ReceiptDialog(
                     // PDF Share
                     Button(
                         onClick = {
-                            val pdfFile = ReceiptPdfGenerator.generateReceiptPdf(context, receipt)
-                            if (pdfFile != null) {
-                                ReceiptPdfGenerator.shareReceiptFile(context, pdfFile, receipt.customerName)
+                            scope.launch {
+                                val pdfFile = withContext(Dispatchers.IO) {
+                                    ReceiptPdfGenerator.generateReceiptPdf(context, receipt)
+                                }
+                                if (pdfFile != null) {
+                                    ReceiptPdfGenerator.shareReceiptFile(context, pdfFile, receipt.customerName)
+                                }
                             }
                         },
                         modifier = Modifier
@@ -287,13 +297,14 @@ fun ReceiptDialog(
                     OutlinedButton(
                         onClick = {
                             val smsText = "প্রিয় ${receipt.customerName}, আপনার ${receipt.businessName}-এ ${if (isCredit) "বাকি যোগ" else "জমা"} হয়েছে ৳${receipt.transactionAmount}। বর্তমান বাকি: ৳${receipt.currentBalance}। ধন্যবাদ।"
+                            val cleanPhone = SecurityUtils.sanitizePhoneForUri(receipt.customerPhone)
                             val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.parse("smsto:${receipt.customerPhone}")
+                                data = Uri.fromParts("smsto", cleanPhone, null)
                                 putExtra("sms_body", smsText)
                             }
                             try {
                                 context.startActivity(smsIntent)
-                            } catch (e: Exception) {
+                            } catch (_: Exception) {
                                 // Fallback general share
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"

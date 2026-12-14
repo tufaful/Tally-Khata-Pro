@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +66,17 @@ import com.example.ui.theme.CreditGreen
 import com.example.ui.theme.CreditGreenContainer
 import com.example.ui.theme.PaymentRed
 import com.example.ui.theme.PaymentRedContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
+
+private data class PeriodMetrics(
+    val txns: List<TransactionEntity>,
+    val credit: Long,
+    val payment: Long,
+    val net: Long
+)
 
 @Composable
 fun ReportsScreen(
@@ -81,58 +92,64 @@ fun ReportsScreen(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
     var selectedAnalyticsIndex by remember { mutableStateOf<Int?>(null) }
 
-    val customerMap = customers.associateBy { it.id }
+    val customerMap = remember(customers) { customers.associateBy { it.id } }
 
-    // Filter transactions based on period
-    val now = Calendar.getInstance()
-    val startTimestamp = when (selectedPeriod) {
-        ReportPeriod.TODAY -> Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    // Filter transactions and compute metrics based on period (cached with remember)
+    val periodMetrics = remember(allTransactions, selectedPeriod) {
+        val startTimestamp = when (selectedPeriod) {
+            ReportPeriod.TODAY -> Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
-        ReportPeriod.THIS_WEEK -> Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_WEEK, Calendar.SATURDAY)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+            ReportPeriod.THIS_WEEK -> Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_WEEK, Calendar.SATURDAY)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
-        ReportPeriod.THIS_MONTH -> Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+            ReportPeriod.THIS_MONTH -> Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
-        ReportPeriod.THIS_YEAR -> Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_YEAR, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+            ReportPeriod.THIS_YEAR -> Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
-        ReportPeriod.ALL_TIME -> 0L
+            ReportPeriod.ALL_TIME -> 0L
+        }
+
+        val txns = if (startTimestamp == 0L) allTransactions else allTransactions.filter { it.date >= startTimestamp }
+        var credit = 0L
+        var payment = 0L
+        for (t in txns) {
+            if (t.type == TransactionType.CREDIT.name) credit += t.amount
+            else payment += t.amount
+        }
+        val net = credit - payment
+        PeriodMetrics(txns, credit, payment, net)
     }
-
-    val filteredTxns = allTransactions.filter { it.date >= startTimestamp }
-
-    var periodCredit = 0L
-    var periodPayment = 0L
-    for (t in filteredTxns) {
-        if (t.type == TransactionType.CREDIT.name) periodCredit += t.amount
-        else periodPayment += t.amount
-    }
-    val netBalance = periodCredit - periodPayment
+    val filteredTxns = periodMetrics.txns
+    val periodCredit = periodMetrics.credit
+    val periodPayment = periodMetrics.payment
+    val netBalance = periodMetrics.net
 
     Column(
         modifier = Modifier
@@ -164,7 +181,7 @@ fun ReportsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(ReportPeriod.values()) { period ->
+                    items(ReportPeriod.entries, key = { it.name }) { period ->
                         val isSelected = period == selectedPeriod
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -534,14 +551,18 @@ fun ReportsScreen(
                 ) {
                     Button(
                         onClick = {
-                            val csvFile = CsvExportHelper.generateTransactionReportCsv(
-                                context = context,
-                                khataName = khataName,
-                                customersMap = customerMap,
-                                transactions = filteredTxns
-                            )
-                            if (csvFile != null) {
-                                CsvExportHelper.shareCsvFile(context, csvFile, "টালি খাতা রিপোর্ট ($khataName)")
+                            scope.launch {
+                                val csvFile = withContext(Dispatchers.IO) {
+                                    CsvExportHelper.generateTransactionReportCsv(
+                                        context = context,
+                                        khataName = khataName,
+                                        customersMap = customerMap,
+                                        transactions = filteredTxns
+                                    )
+                                }
+                                if (csvFile != null) {
+                                    CsvExportHelper.shareCsvFile(context, csvFile, "টালি খাতা রিপোর্ট ($khataName)")
+                                }
                             }
                         },
                         modifier = Modifier
@@ -557,9 +578,8 @@ fun ReportsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            // PDF Summary generator using first customer or business slip
                             if (filteredTxns.isNotEmpty()) {
-                                val dummyReceipt = ReceiptData(
+                                val summaryReceipt = ReceiptData(
                                     receiptNo = "REP-${System.currentTimeMillis().toString().takeLast(4)}",
                                     businessName = businessName,
                                     khataName = khataName,
@@ -573,9 +593,13 @@ fun ReportsScreen(
                                     currentBalance = netBalance,
                                     note = "মোট লেনদেন সংখ্যা: ${filteredTxns.size}"
                                 )
-                                val file = ReceiptPdfGenerator.generateReceiptPdf(context, dummyReceipt)
-                                if (file != null) {
-                                    ReceiptPdfGenerator.shareReceiptFile(context, file, businessName)
+                                scope.launch {
+                                    val file = withContext(Dispatchers.IO) {
+                                        ReceiptPdfGenerator.generateReceiptPdf(context, summaryReceipt)
+                                    }
+                                    if (file != null) {
+                                        ReceiptPdfGenerator.shareReceiptFile(context, file, businessName)
+                                    }
                                 }
                             }
                         },
@@ -609,7 +633,7 @@ fun ReportsScreen(
                     )
                 }
             } else {
-                items(filteredTxns) { txn ->
+                items(filteredTxns, key = { it.id }) { txn ->
                     val customer = customerMap[txn.customerId]
                     val isCredit = txn.type == TransactionType.CREDIT.name
                     Card(
@@ -668,57 +692,67 @@ fun ReportsScreen(
     }
 }
 
-// Generate chart bar data for selected period in Reports
+// Single-pass O(N) chart bar aggregation reusing one Calendar instance
 private fun generatePeriodChartData(
     period: ReportPeriod,
     transactions: List<TransactionEntity>,
     isBangla: Boolean
 ): List<ChartBarData> {
-    val result = mutableListOf<ChartBarData>()
+    val cal = Calendar.getInstance()
 
-    when (period) {
+    return when (period) {
         ReportPeriod.TODAY -> {
-            val slots = listOf(
-                Triple(if (isBangla) "সকাল" else "Morn", 6, 12),
-                Triple(if (isBangla) "দুপুর" else "Noon", 12, 16),
-                Triple(if (isBangla) "বিকাল" else "Eve", 16, 19),
-                Triple(if (isBangla) "রাত" else "Night", 19, 24),
-                Triple(if (isBangla) "ভোর" else "Dawn", 0, 6)
+            val labels = arrayOf(
+                if (isBangla) "সকাল" else "Morn",
+                if (isBangla) "দুপুর" else "Noon",
+                if (isBangla) "বিকাল" else "Eve",
+                if (isBangla) "রাত" else "Night",
+                if (isBangla) "ভোর" else "Dawn"
             )
-            for (slot in slots) {
-                var cred = 0L
-                var pay = 0L
-                for (t in transactions) {
-                    val c = Calendar.getInstance().apply { timeInMillis = t.date }
-                    val hour = c.get(Calendar.HOUR_OF_DAY)
-                    if (hour in slot.second until slot.third) {
-                        if (t.type == TransactionType.CREDIT.name) cred += t.amount else pay += t.amount
-                    }
+            val credits = LongArray(5)
+            val payments = LongArray(5)
+            for (t in transactions) {
+                cal.timeInMillis = t.date
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                val bucket = when {
+                    hour in 6 until 12 -> 0
+                    hour in 12 until 16 -> 1
+                    hour in 16 until 19 -> 2
+                    hour >= 19 -> 3
+                    else -> 4
                 }
-                result.add(ChartBarData(label = slot.first, creditAmount = cred, paymentAmount = pay))
+                if (t.type == TransactionType.CREDIT.name) credits[bucket] += t.amount
+                else payments[bucket] += t.amount
+            }
+            List(5) { idx ->
+                ChartBarData(label = labels[idx], creditAmount = credits[idx], paymentAmount = payments[idx])
             }
         }
         ReportPeriod.THIS_WEEK -> {
-            for (i in 6 downTo 0) {
-                val startC = Calendar.getInstance().apply {
-                    add(Calendar.DAY_OF_YEAR, -i)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val endC = (startC.clone() as Calendar).apply {
-                    set(Calendar.HOUR_OF_DAY, 23)
-                    set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59)
-                    set(Calendar.MILLISECOND, 999)
-                }
-                val sMs = startC.timeInMillis
-                val eMs = if (i == 0) Long.MAX_VALUE else endC.timeInMillis
-                val dayOfWeek = startC.get(Calendar.DAY_OF_WEEK)
-                val label = when {
-                    i == 0 -> if (isBangla) "আজ" else "Today"
-                    i == 1 -> if (isBangla) "গতকাল" else "Y'day"
+            val startBounds = LongArray(7)
+            val endBounds = LongArray(7)
+            val labels = arrayOfNulls<String>(7)
+            val nowMs = System.currentTimeMillis()
+            for (idx in 0 until 7) {
+                val daysAgo = 6 - idx
+                cal.timeInMillis = nowMs
+                cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
+                cal.set(Calendar.HOUR_OF_DAY, 0)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                startBounds[idx] = cal.timeInMillis
+
+                cal.set(Calendar.HOUR_OF_DAY, 23)
+                cal.set(Calendar.MINUTE, 59)
+                cal.set(Calendar.SECOND, 59)
+                cal.set(Calendar.MILLISECOND, 999)
+                endBounds[idx] = if (daysAgo == 0) Long.MAX_VALUE else cal.timeInMillis
+
+                val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+                labels[idx] = when {
+                    daysAgo == 0 -> if (isBangla) "আজ" else "Today"
+                    daysAgo == 1 -> if (isBangla) "গতকাল" else "Y'day"
                     else -> when (dayOfWeek) {
                         Calendar.SATURDAY -> if (isBangla) "শনি" else "Sat"
                         Calendar.SUNDAY -> if (isBangla) "রবি" else "Sun"
@@ -730,56 +764,73 @@ private fun generatePeriodChartData(
                         else -> ""
                     }
                 }
-                var cred = 0L
-                var pay = 0L
-                for (t in transactions) {
-                    if (t.date in sMs..eMs) {
-                        if (t.type == TransactionType.CREDIT.name) cred += t.amount else pay += t.amount
+            }
+            val credits = LongArray(7)
+            val payments = LongArray(7)
+            for (t in transactions) {
+                for (idx in 0 until 7) {
+                    if (t.date >= startBounds[idx] && t.date <= endBounds[idx]) {
+                        if (t.type == TransactionType.CREDIT.name) credits[idx] += t.amount
+                        else payments[idx] += t.amount
+                        break
                     }
                 }
-                result.add(ChartBarData(label = label, creditAmount = cred, paymentAmount = pay, isToday = (i == 0)))
+            }
+            List(7) { idx ->
+                ChartBarData(
+                    label = labels[idx] ?: "",
+                    creditAmount = credits[idx],
+                    paymentAmount = payments[idx],
+                    isToday = (idx == 6)
+                )
             }
         }
         ReportPeriod.THIS_MONTH -> {
-            val weeks = listOf(
-                Pair(if (isBangla) "সপ্তাহ ১" else "Wk 1", 1..7),
-                Pair(if (isBangla) "সপ্তাহ ২" else "Wk 2", 8..14),
-                Pair(if (isBangla) "সপ্তাহ ৩" else "Wk 3", 15..21),
-                Pair(if (isBangla) "সপ্তাহ ৪" else "Wk 4", 22..28),
-                Pair(if (isBangla) "সপ্তাহ ৫" else "Wk 5", 29..31)
+            val labels = arrayOf(
+                if (isBangla) "সপ্তাহ ১" else "Wk 1",
+                if (isBangla) "সপ্তাহ ২" else "Wk 2",
+                if (isBangla) "সপ্তাহ ৩" else "Wk 3",
+                if (isBangla) "সপ্তাহ ৪" else "Wk 4",
+                if (isBangla) "সপ্তাহ ৫" else "Wk 5"
             )
-            for (w in weeks) {
-                var cred = 0L
-                var pay = 0L
-                for (t in transactions) {
-                    val c = Calendar.getInstance().apply { timeInMillis = t.date }
-                    val day = c.get(Calendar.DAY_OF_MONTH)
-                    if (day in w.second) {
-                        if (t.type == TransactionType.CREDIT.name) cred += t.amount else pay += t.amount
-                    }
-                }
-                result.add(ChartBarData(label = w.first, creditAmount = cred, paymentAmount = pay))
+            val credits = LongArray(5)
+            val payments = LongArray(5)
+            for (t in transactions) {
+                cal.timeInMillis = t.date
+                val day = cal.get(Calendar.DAY_OF_MONTH)
+                val bucket = ((day - 1) / 7).coerceIn(0, 4)
+                if (t.type == TransactionType.CREDIT.name) credits[bucket] += t.amount
+                else payments[bucket] += t.amount
+            }
+            List(5) { idx ->
+                ChartBarData(label = labels[idx], creditAmount = credits[idx], paymentAmount = payments[idx])
             }
         }
         ReportPeriod.THIS_YEAR, ReportPeriod.ALL_TIME -> {
-            val monthLabelsBn = listOf("জানু", "ফেব", "মার", "এপ্রি", "মে", "জুন", "জুলা", "আগ", "সেপ্ট", "অক্টো", "নভে", "ডিসে")
-            val monthLabelsEn = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-            val currentMonth = Calendar.getInstance().get(Calendar.MONTH)
+            val monthLabelsBn = arrayOf("জানু", "ফেব", "মার", "এপ্রি", "মে", "জুন", "জুলা", "আগ", "সেপ্ট", "অক্টো", "নভে", "ডিসে")
+            val monthLabelsEn = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            val currentMonth = cal.get(Calendar.MONTH)
+            val monthCredits = LongArray(12)
+            val monthPayments = LongArray(12)
+            for (t in transactions) {
+                cal.timeInMillis = t.date
+                val m = cal.get(Calendar.MONTH)
+                if (m in 0 until 12) {
+                    if (t.type == TransactionType.CREDIT.name) monthCredits[m] += t.amount
+                    else monthPayments[m] += t.amount
+                }
+            }
             val count = if (period == ReportPeriod.THIS_YEAR) 12 else 6
-            for (m in 0 until count) {
+            List(count) { m ->
                 val targetMonth = if (period == ReportPeriod.THIS_YEAR) m else (currentMonth - (count - 1 - m) + 12) % 12
                 val label = if (isBangla) monthLabelsBn[targetMonth] else monthLabelsEn[targetMonth]
-                var cred = 0L
-                var pay = 0L
-                for (t in transactions) {
-                    val c = Calendar.getInstance().apply { timeInMillis = t.date }
-                    if (c.get(Calendar.MONTH) == targetMonth) {
-                        if (t.type == TransactionType.CREDIT.name) cred += t.amount else pay += t.amount
-                    }
-                }
-                result.add(ChartBarData(label = label, creditAmount = cred, paymentAmount = pay, isToday = (targetMonth == currentMonth)))
+                ChartBarData(
+                    label = label,
+                    creditAmount = monthCredits[targetMonth],
+                    paymentAmount = monthPayments[targetMonth],
+                    isToday = (targetMonth == currentMonth)
+                )
             }
         }
     }
-    return result
 }

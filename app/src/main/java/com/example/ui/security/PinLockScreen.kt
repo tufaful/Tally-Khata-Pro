@@ -9,45 +9,90 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.preferences.PinVerificationResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.utils.BanglaUtils
+import kotlinx.coroutines.delay
 
 @Composable
 fun PinLockScreen(
-    correctPin: String,
+    lockoutUntilMs: Long,
     language: AppLanguage,
+    onVerifyPin: (pin: String, onResult: (PinVerificationResult) -> Unit) -> Unit,
     onSuccess: () -> Unit
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
+    var isVerifying by remember { mutableStateOf(false) }
+    var remainingAttempts by remember { mutableStateOf<Int?>(null) }
+    var activeLockoutUntil by remember(lockoutUntilMs) { mutableLongStateOf(lockoutUntilMs) }
+    var remainingLockSeconds by remember { mutableLongStateOf(0L) }
 
     val isBangla = language == AppLanguage.BANGLA
+
+    LaunchedEffect(activeLockoutUntil) {
+        while (true) {
+            val remainingMs = activeLockoutUntil - System.currentTimeMillis()
+            if (remainingMs <= 0L) {
+                remainingLockSeconds = 0L
+                break
+            }
+            remainingLockSeconds = (remainingMs + 999L) / 1000L
+            delay(500L)
+        }
+    }
+
+    val isLockedOut = remainingLockSeconds > 0L
+    val keypadEnabled = !isLockedOut && !isVerifying
+
+    val statusText = when {
+        isLockedOut -> {
+            val secStr = if (isBangla) BanglaUtils.toBanglaDigits(remainingLockSeconds) else remainingLockSeconds.toString()
+            if (isBangla) "অতিরিক্ত ভুল চেষ্টা! $secStr সেকেন্ড পর আবার চেষ্টা করুন"
+            else "Too many failed attempts. Try again in ${secStr}s"
+        }
+        isError -> {
+            val rem = remainingAttempts
+            if (rem != null && rem > 0) {
+                val remStr = if (isBangla) BanglaUtils.toBanglaDigits(rem.toLong()) else rem.toString()
+                if (isBangla) "ভুল পিন! আর $remStr বার চেষ্টা করতে পারবেন"
+                else "Incorrect PIN! $remStr attempts remaining"
+            } else {
+                if (isBangla) "ভুল পিন! আবার চেষ্টা করুন" else "Incorrect PIN! Try again"
+            }
+        }
+        else -> {
+            if (isBangla) "আপনার ৪ ডিজিটের পিন কোড দিন" else "Enter your 4-digit PIN"
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -68,7 +113,7 @@ fun PinLockScreen(
             Icon(
                 imageVector = Icons.Default.Lock,
                 contentDescription = "PIN Lock",
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (isLockedOut) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -85,10 +130,10 @@ fun PinLockScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = if (isError) (if (isBangla) "ভুল পিন! আবার চেষ্টা করুন" else "Incorrect PIN! Try again")
-                   else (if (isBangla) "আপনার ৪ ডিজিটের পিন কোড দিন" else "Enter your 4-digit PIN"),
+            text = statusText,
             fontSize = 14.sp,
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            textAlign = TextAlign.Center,
+            color = if (isError || isLockedOut) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(30.dp))
@@ -100,19 +145,13 @@ fun PinLockScreen(
         ) {
             for (i in 0 until 4) {
                 val isFilled = i < enteredPin.length
+                val accentColor = if (isError || isLockedOut) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 Box(
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(
-                            if (isFilled) (if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                            else Color.Transparent
-                        )
-                        .border(
-                            2.dp,
-                            if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                            CircleShape
-                        )
+                        .background(if (isFilled) accentColor else Color.Transparent)
+                        .border(2.dp, accentColor, CircleShape)
                 )
             }
         }
@@ -120,14 +159,17 @@ fun PinLockScreen(
         Spacer(modifier = Modifier.height(40.dp))
 
         // Numeric Keypad Grid
-        val keys = listOf(
-            listOf("1", "2", "3"),
-            listOf("4", "5", "6"),
-            listOf("7", "8", "9"),
-            listOf("", "0", "DEL")
-        )
+        val keys = remember {
+            listOf(
+                listOf("1", "2", "3"),
+                listOf("4", "5", "6"),
+                listOf("7", "8", "9"),
+                listOf("", "0", "DEL")
+            )
+        }
 
         Column(
+            modifier = Modifier.alpha(if (keypadEnabled) 1f else 0.45f),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -144,7 +186,7 @@ fun PinLockScreen(
                                 modifier = Modifier
                                     .size(68.dp)
                                     .clip(CircleShape)
-                                    .clickable {
+                                    .clickable(enabled = keypadEnabled) {
                                         if (enteredPin.isNotEmpty()) {
                                             enteredPin = enteredPin.dropLast(1)
                                             isError = false
@@ -155,7 +197,7 @@ fun PinLockScreen(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        Icons.Default.Backspace,
+                                        Icons.AutoMirrored.Filled.Backspace,
                                         contentDescription = "Delete",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(24.dp)
@@ -167,16 +209,33 @@ fun PinLockScreen(
                                 modifier = Modifier
                                     .size(68.dp)
                                     .clip(CircleShape)
-                                    .clickable {
+                                    .clickable(enabled = keypadEnabled) {
                                         if (enteredPin.length < 4) {
                                             val newPin = enteredPin + key
                                             enteredPin = newPin
+                                            isError = false
                                             if (newPin.length == 4) {
-                                                if (newPin == correctPin) {
-                                                    onSuccess()
-                                                } else {
-                                                    isError = true
-                                                    enteredPin = ""
+                                                isVerifying = true
+                                                onVerifyPin(newPin) { result ->
+                                                    isVerifying = false
+                                                    when (result) {
+                                                        is PinVerificationResult.Success -> {
+                                                            enteredPin = ""
+                                                            isError = false
+                                                            remainingAttempts = null
+                                                            onSuccess()
+                                                        }
+                                                        is PinVerificationResult.Invalid -> {
+                                                            isError = true
+                                                            remainingAttempts = result.remainingAttempts
+                                                            enteredPin = ""
+                                                        }
+                                                        is PinVerificationResult.LockedOut -> {
+                                                            isError = true
+                                                            activeLockoutUntil = result.lockoutUntilMs
+                                                            enteredPin = ""
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }

@@ -140,7 +140,7 @@ fun TrashScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(trashCustomers) { customer ->
+                        items(trashCustomers, key = { it.id }) { customer ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
@@ -208,7 +208,7 @@ fun TrashScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(trashTransactions) { txn ->
+                        items(trashTransactions, key = { it.id }) { txn ->
                             val isCredit = txn.type == TransactionType.CREDIT.name
                             Card(
                                 modifier = Modifier.fillMaxWidth(),

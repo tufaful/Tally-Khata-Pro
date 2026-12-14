@@ -82,7 +82,7 @@ fun AuditLogScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
 
-                items(logs) { log ->
+                items(logs, key = { it.id }) { log ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),

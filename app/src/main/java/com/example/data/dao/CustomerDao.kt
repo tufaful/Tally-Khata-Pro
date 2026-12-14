@@ -8,6 +8,12 @@ import androidx.room.Update
 import com.example.data.entities.CustomerEntity
 import kotlinx.coroutines.flow.Flow
 
+data class CustomerBalanceSummary(
+    val totalCustomers: Int = 0,
+    val totalReceivable: Long = 0L,
+    val totalPayable: Long = 0L
+)
+
 @Dao
 interface CustomerDao {
     @Query("SELECT * FROM customers WHERE khataId = :khataId AND isDeleted = 0 ORDER BY lastTransactionDate DESC, name ASC")
@@ -42,8 +48,21 @@ interface CustomerDao {
     @Query("SELECT SUM(ABS(currentBalance)) FROM customers WHERE khataId = :khataId AND isDeleted = 0 AND currentBalance < 0")
     fun getTotalPayable(khataId: Long): Flow<Long?>
 
+    @Query("""
+        SELECT 
+            COUNT(*) as totalCustomers,
+            COALESCE(SUM(CASE WHEN currentBalance > 0 THEN currentBalance ELSE 0 END), 0) as totalReceivable,
+            COALESCE(SUM(CASE WHEN currentBalance < 0 THEN ABS(currentBalance) ELSE 0 END), 0) as totalPayable
+        FROM customers 
+        WHERE khataId = :khataId AND isDeleted = 0
+    """)
+    fun getCustomerBalanceSummary(khataId: Long): Flow<CustomerBalanceSummary>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomer(customer: CustomerEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomers(customers: List<CustomerEntity>)
 
     @Update
     suspend fun updateCustomer(customer: CustomerEntity)

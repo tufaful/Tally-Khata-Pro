@@ -25,6 +25,9 @@ interface KhataDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertKhata(khata: KhataEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertKhatas(khatas: List<KhataEntity>)
+
     @Update
     suspend fun updateKhata(khata: KhataEntity)
 

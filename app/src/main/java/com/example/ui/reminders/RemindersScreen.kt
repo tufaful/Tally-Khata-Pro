@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +73,7 @@ fun RemindersScreen(
 ) {
     val context = LocalContext.current
     val isBangla = language == AppLanguage.BANGLA
-    val customerMap = customers.associateBy { it.id }
+    val customerMap = remember(customers) { customers.associateBy { it.id } }
 
     Column(
         modifier = Modifier
@@ -120,7 +121,7 @@ fun RemindersScreen(
                     )
                 }
             } else {
-                items(reminders) { reminder ->
+                items(reminders, key = { it.id }) { reminder ->
                     val customer = customerMap[reminder.customerId]
                     Card(
                         modifier = Modifier

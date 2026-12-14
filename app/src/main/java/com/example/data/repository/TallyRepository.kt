@@ -1,5 +1,8 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
+import com.example.data.dao.CustomerBalanceSummary
+import com.example.data.dao.TransactionSummaryStats
 import com.example.data.database.AppDatabase
 import com.example.data.entities.AuditLogEntity
 import com.example.data.entities.BackupEntity
@@ -8,6 +11,7 @@ import com.example.data.entities.KhataEntity
 import com.example.data.entities.ReminderEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.model.TransactionType
+import com.example.domain.security.SecurityUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -22,6 +26,12 @@ class TallyRepository(private val db: AppDatabase) {
     private val reminderDao = db.reminderDao()
     private val auditLogDao = db.auditLogDao()
     private val backupDao = db.backupDao()
+
+    companion object {
+        private val tlAuditDateFormat = ThreadLocal.withInitial {
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
+        }
+    }
 
     // Khatas
     fun getActiveKhatas(): Flow<List<KhataEntity>> = khataDao.getAllActiveKhatas()
@@ -114,43 +124,46 @@ class TallyRepository(private val db: AppDatabase) {
         initialBalance: Long = 0L,
         photoUri: String? = null
     ): Long = withContext(Dispatchers.IO) {
-        val customer = CustomerEntity(
-            khataId = khataId,
-            name = name,
-            phone = phone,
-            address = address,
-            businessName = businessName,
-            notes = notes,
-            photoUri = photoUri,
-            currentBalance = 0L,
-            totalCredit = 0L,
-            totalPayment = 0L
-        )
-        val customerId = customerDao.insertCustomer(customer)
-        auditLogDao.insertLog(
-            AuditLogEntity(
+        db.withTransaction {
+            val cleanName = SecurityUtils.sanitizeTextInput(name, 120)
+            val customer = CustomerEntity(
                 khataId = khataId,
-                action = "CUSTOMER_CREATED",
-                entityType = "CUSTOMER",
-                entityId = customerId,
-                description = "নতুন কাস্টমার যোগ: $name"
+                name = cleanName,
+                phone = SecurityUtils.sanitizeTextInput(phone, 30),
+                address = SecurityUtils.sanitizeTextInput(address, 250),
+                businessName = SecurityUtils.sanitizeTextInput(businessName, 120),
+                notes = SecurityUtils.sanitizeTextInput(notes, 500),
+                photoUri = photoUri,
+                currentBalance = 0L,
+                totalCredit = 0L,
+                totalPayment = 0L
             )
-        )
+            val customerId = customerDao.insertCustomer(customer)
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = khataId,
+                    action = "CUSTOMER_CREATED",
+                    entityType = "CUSTOMER",
+                    entityId = customerId,
+                    description = "নতুন কাস্টমার যোগ: $cleanName"
+                )
+            )
 
-        // If there's an opening balance
-        if (initialBalance != 0L) {
-            val type = if (initialBalance > 0) TransactionType.CREDIT else TransactionType.PAYMENT
-            val amount = kotlin.math.abs(initialBalance)
-            addTransaction(
-                khataId = khataId,
-                customerId = customerId,
-                type = type,
-                amount = amount,
-                note = "পূর্বের বকেয়া / প্রারম্ভিক জের",
-                category = "প্রারম্ভিক জের"
-            )
+            // If there's an opening balance
+            if (initialBalance != 0L) {
+                val type = if (initialBalance > 0) TransactionType.CREDIT else TransactionType.PAYMENT
+                val amount = kotlin.math.abs(initialBalance)
+                addTransaction(
+                    khataId = khataId,
+                    customerId = customerId,
+                    type = type,
+                    amount = amount,
+                    note = "পূর্বের বকেয়া / প্রারম্ভিক জের",
+                    category = "প্রারম্ভিক জের"
+                )
+            }
+            customerId
         }
-        customerId
     }
 
     suspend fun updateCustomer(customer: CustomerEntity) = withContext(Dispatchers.IO) {
@@ -196,6 +209,11 @@ class TallyRepository(private val db: AppDatabase) {
         customerDao.permanentlyDeleteCustomer(id)
     }
 
+    // Summary & Analytics
+    fun getCustomerBalanceSummary(khataId: Long): Flow<CustomerBalanceSummary> = customerDao.getCustomerBalanceSummary(khataId)
+    fun getTransactionSummarySince(khataId: Long, startDate: Long): Flow<TransactionSummaryStats> = transactionDao.getTransactionSummarySince(khataId, startDate)
+    fun getTransactionsSince(khataId: Long, startDate: Long): Flow<List<TransactionEntity>> = transactionDao.getTransactionsSince(khataId, startDate)
+
     // Transactions
     fun getTransactionsForKhata(khataId: Long): Flow<List<TransactionEntity>> = transactionDao.getTransactionsForKhata(khataId)
     fun getRecentTransactions(khataId: Long, limit: Int = 15): Flow<List<TransactionEntity>> = transactionDao.getRecentTransactions(khataId, limit)
@@ -219,97 +237,106 @@ class TallyRepository(private val db: AppDatabase) {
         attachmentUri: String? = null,
         date: Long = System.currentTimeMillis()
     ): Long = withContext(Dispatchers.IO) {
-        val customer = customerDao.getCustomerById(customerId) ?: return@withContext -1L
-        val prevBalance = customer.currentBalance
+        if (amount <= 0L) return@withContext -1L
+        db.withTransaction {
+            val customer = customerDao.getCustomerById(customerId) ?: return@withTransaction -1L
+            val prevBalance = customer.currentBalance
 
-        // Deterministic balance calculation
-        val newBalance = if (type == TransactionType.CREDIT) {
-            prevBalance + amount
-        } else {
-            prevBalance - amount
-        }
+            // Deterministic balance calculation
+            val newBalance = if (type == TransactionType.CREDIT) {
+                prevBalance + amount
+            } else {
+                prevBalance - amount
+            }
 
-        val transaction = TransactionEntity(
-            khataId = khataId,
-            customerId = customerId,
-            type = type.name,
-            amount = amount,
-            previousBalance = prevBalance,
-            newBalance = newBalance,
-            quantity = quantity,
-            unitPrice = unitPrice,
-            discount = discount,
-            note = note,
-            category = category,
-            attachmentUri = attachmentUri,
-            date = date
-        )
-        val txnId = transactionDao.insertTransaction(transaction)
-
-        // Update customer balances deterministically
-        val newTotalCredit = if (type == TransactionType.CREDIT) customer.totalCredit + amount else customer.totalCredit
-        val newTotalPayment = if (type == TransactionType.PAYMENT) customer.totalPayment + amount else customer.totalPayment
-
-        customerDao.updateCustomer(
-            customer.copy(
-                currentBalance = newBalance,
-                totalCredit = newTotalCredit,
-                totalPayment = newTotalPayment,
-                totalTransactions = customer.totalTransactions + 1,
-                lastTransactionDate = date,
-                updatedAt = System.currentTimeMillis()
-            )
-        )
-
-        val typeText = if (type == TransactionType.CREDIT) "পাওনা" else "জমা"
-        auditLogDao.insertLog(
-            AuditLogEntity(
+            val transaction = TransactionEntity(
                 khataId = khataId,
-                action = "TRANSACTION_ADDED",
-                entityType = "TRANSACTION",
-                entityId = txnId,
-                description = "$typeText ৳$amount যুক্ত হয়েছে (${customer.name})"
+                customerId = customerId,
+                type = type.name,
+                amount = amount,
+                previousBalance = prevBalance,
+                newBalance = newBalance,
+                quantity = quantity,
+                unitPrice = unitPrice,
+                discount = discount,
+                note = SecurityUtils.sanitizeTextInput(note, 500),
+                category = SecurityUtils.sanitizeTextInput(category, 80),
+                attachmentUri = attachmentUri,
+                date = date
             )
-        )
+            val txnId = transactionDao.insertTransaction(transaction)
 
-        txnId
+            // Update customer balances deterministically
+            val newTotalCredit = if (type == TransactionType.CREDIT) customer.totalCredit + amount else customer.totalCredit
+            val newTotalPayment = if (type == TransactionType.PAYMENT) customer.totalPayment + amount else customer.totalPayment
+
+            customerDao.updateCustomer(
+                customer.copy(
+                    currentBalance = newBalance,
+                    totalCredit = newTotalCredit,
+                    totalPayment = newTotalPayment,
+                    totalTransactions = customer.totalTransactions + 1,
+                    lastTransactionDate = date,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+
+            val typeText = if (type == TransactionType.CREDIT) "পাওনা" else "জমা"
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = khataId,
+                    action = "TRANSACTION_ADDED",
+                    entityType = "TRANSACTION",
+                    entityId = txnId,
+                    description = "$typeText ৳$amount যুক্ত হয়েছে (${customer.name})"
+                )
+            )
+
+            txnId
+        }
     }
 
     suspend fun softDeleteTransaction(id: Long) = withContext(Dispatchers.IO) {
-        val txn = transactionDao.getTransactionById(id) ?: return@withContext
-        transactionDao.softDeleteTransaction(id)
-        recalculateCustomerMetrics(txn.customerId)
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = txn.khataId,
-                action = "TRANSACTION_DELETED",
-                entityType = "TRANSACTION",
-                entityId = id,
-                description = "লেনদেন ট্র্যাশে পাঠানো হয়েছে (ID: $id, ৳${txn.amount})"
+        db.withTransaction {
+            val txn = transactionDao.getTransactionById(id) ?: return@withTransaction
+            transactionDao.softDeleteTransaction(id)
+            recalculateCustomerMetricsInternal(txn.customerId)
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = txn.khataId,
+                    action = "TRANSACTION_DELETED",
+                    entityType = "TRANSACTION",
+                    entityId = id,
+                    description = "লেনদেন ট্র্যাশে পাঠানো হয়েছে (ID: $id, ৳${txn.amount})"
+                )
             )
-        )
+        }
     }
 
     suspend fun restoreTransaction(id: Long) = withContext(Dispatchers.IO) {
-        val txn = transactionDao.getTransactionById(id) ?: return@withContext
-        transactionDao.restoreTransaction(id)
-        recalculateCustomerMetrics(txn.customerId)
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = txn.khataId,
-                action = "TRANSACTION_RESTORED",
-                entityType = "TRANSACTION",
-                entityId = id,
-                description = "লেনদেন পুনরুদ্ধার করা হয়েছে (ID: $id)"
+        db.withTransaction {
+            val txn = transactionDao.getTransactionById(id) ?: return@withTransaction
+            transactionDao.restoreTransaction(id)
+            recalculateCustomerMetricsInternal(txn.customerId)
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = txn.khataId,
+                    action = "TRANSACTION_RESTORED",
+                    entityType = "TRANSACTION",
+                    entityId = id,
+                    description = "লেনদেন পুনরুদ্ধার করা হয়েছে (ID: $id)"
+                )
             )
-        )
+        }
     }
 
     suspend fun permanentlyDeleteTransaction(id: Long) = withContext(Dispatchers.IO) {
-        val txn = transactionDao.getTransactionById(id)
-        transactionDao.permanentlyDeleteTransaction(id)
-        if (txn != null) {
-            recalculateCustomerMetrics(txn.customerId)
+        db.withTransaction {
+            val txn = transactionDao.getTransactionById(id)
+            transactionDao.permanentlyDeleteTransaction(id)
+            if (txn != null) {
+                recalculateCustomerMetricsInternal(txn.customerId)
+            }
         }
     }
 
@@ -326,105 +353,116 @@ class TallyRepository(private val db: AppDatabase) {
         date: Long = System.currentTimeMillis(),
         newCustomerId: Long? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val oldTxn = transactionDao.getTransactionById(id) ?: return@withContext false
-        val targetCustomerId = newCustomerId ?: oldTxn.customerId
+        if (amount <= 0L) return@withContext false
+        db.withTransaction {
+            val oldTxn = transactionDao.getTransactionById(id) ?: return@withTransaction false
+            val targetCustomerId = newCustomerId ?: oldTxn.customerId
+            val cleanNote = SecurityUtils.sanitizeTextInput(note, 500)
+            val cleanCategory = SecurityUtils.sanitizeTextInput(category, 80)
 
-        // Detailed Audit Record Generation
-        val changes = mutableListOf<String>()
-        if (oldTxn.type != type.name) {
-            val oldTypeStr = if (oldTxn.type == TransactionType.CREDIT.name) "পাওনা" else "জমা"
-            val newTypeStr = if (type == TransactionType.CREDIT) "পাওনা" else "জমা"
-            changes.add("Type: $oldTypeStr → $newTypeStr")
-        }
-        if (oldTxn.amount != amount) {
-            changes.add("Amount: ৳${oldTxn.amount} → ৳$amount")
-        }
-        if (oldTxn.quantity != quantity) {
-            changes.add("Quantity: ${oldTxn.quantity ?: "-"} → ${quantity ?: "-"}")
-        }
-        if (oldTxn.unitPrice != unitPrice) {
-            changes.add("Unit Price: ৳${oldTxn.unitPrice ?: 0} → ৳${unitPrice ?: 0}")
-        }
-        if (oldTxn.discount != discount) {
-            changes.add("Discount: ৳${oldTxn.discount ?: 0} → ৳${discount ?: 0}")
-        }
-        if (oldTxn.note != note) {
-            changes.add("Note: \"${oldTxn.note}\" → \"$note\"")
-        }
-        if (oldTxn.category != category) {
-            changes.add("Category: ${oldTxn.category.ifEmpty { "-" }} → $category")
-        }
-        if (oldTxn.date != date) {
-            val sdf = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
-            changes.add("Date: ${sdf.format(Date(oldTxn.date))} → ${sdf.format(Date(date))}")
-        }
-        if (oldTxn.attachmentUri != attachmentUri) {
-            changes.add("Attachment: ${if (attachmentUri != null) "Updated" else "Removed"}")
-        }
-        if (oldTxn.customerId != targetCustomerId) {
-            val oldCust = customerDao.getCustomerById(oldTxn.customerId)
-            val newCust = customerDao.getCustomerById(targetCustomerId)
-            changes.add("Customer: ${oldCust?.name ?: oldTxn.customerId} → ${newCust?.name ?: targetCustomerId}")
-        }
+            // Detailed Audit Record Generation
+            val changes = mutableListOf<String>()
+            if (oldTxn.type != type.name) {
+                val oldTypeStr = if (oldTxn.type == TransactionType.CREDIT.name) "পাওনা" else "জমা"
+                val newTypeStr = if (type == TransactionType.CREDIT) "পাওনা" else "জমা"
+                changes.add("Type: $oldTypeStr → $newTypeStr")
+            }
+            if (oldTxn.amount != amount) {
+                changes.add("Amount: ৳${oldTxn.amount} → ৳$amount")
+            }
+            if (oldTxn.quantity != quantity) {
+                changes.add("Quantity: ${oldTxn.quantity ?: "-"} → ${quantity ?: "-"}")
+            }
+            if (oldTxn.unitPrice != unitPrice) {
+                changes.add("Unit Price: ৳${oldTxn.unitPrice ?: 0} → ৳${unitPrice ?: 0}")
+            }
+            if (oldTxn.discount != discount) {
+                changes.add("Discount: ৳${oldTxn.discount ?: 0} → ৳${discount ?: 0}")
+            }
+            if (oldTxn.note != cleanNote) {
+                changes.add("Note: \"${oldTxn.note}\" → \"$cleanNote\"")
+            }
+            if (oldTxn.category != cleanCategory) {
+                changes.add("Category: ${oldTxn.category.ifEmpty { "-" }} → $cleanCategory")
+            }
+            val sdf = tlAuditDateFormat.get()!!
+            if (oldTxn.date != date) {
+                changes.add("Date: ${sdf.format(Date(oldTxn.date))} → ${sdf.format(Date(date))}")
+            }
+            if (oldTxn.attachmentUri != attachmentUri) {
+                changes.add("Attachment: ${if (attachmentUri != null) "Updated" else "Removed"}")
+            }
+            if (oldTxn.customerId != targetCustomerId) {
+                val oldCust = customerDao.getCustomerById(oldTxn.customerId)
+                val newCust = customerDao.getCustomerById(targetCustomerId)
+                changes.add("Customer: ${oldCust?.name ?: oldTxn.customerId} → ${newCust?.name ?: targetCustomerId}")
+            }
 
-        val formattedModifiedDate = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(System.currentTimeMillis()))
-        val changeBody = if (changes.isNotEmpty()) changes.joinToString("\n") else "No field values changed"
-        val auditDescription = "Transaction edited\n$changeBody\nModified: $formattedModifiedDate"
+            val now = System.currentTimeMillis()
+            val formattedModifiedDate = sdf.format(Date(now))
+            val changeBody = if (changes.isNotEmpty()) changes.joinToString("\n") else "No field values changed"
+            val auditDescription = "Transaction edited\n$changeBody\nModified: $formattedModifiedDate"
 
-        // Update preserving original transaction ID and createdAt
-        val updated = oldTxn.copy(
-            customerId = targetCustomerId,
-            type = type.name,
-            amount = amount,
-            quantity = quantity,
-            unitPrice = unitPrice,
-            discount = discount,
-            note = note,
-            category = category,
-            attachmentUri = attachmentUri,
-            date = date,
-            updatedAt = System.currentTimeMillis()
-        )
-        transactionDao.updateTransaction(updated)
-
-        // Insert audit log
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = oldTxn.khataId,
-                action = "TRANSACTION_EDITED",
-                entityType = "TRANSACTION",
-                entityId = id,
-                description = auditDescription,
-                timestamp = System.currentTimeMillis()
+            // Update preserving original transaction ID and createdAt
+            val updated = oldTxn.copy(
+                customerId = targetCustomerId,
+                type = type.name,
+                amount = amount,
+                quantity = quantity,
+                unitPrice = unitPrice,
+                discount = discount,
+                note = cleanNote,
+                category = cleanCategory,
+                attachmentUri = attachmentUri,
+                date = date,
+                updatedAt = now
             )
-        )
+            transactionDao.updateTransaction(updated)
 
-        // Recalculate customer metrics deterministically from complete transaction history
-        if (targetCustomerId != oldTxn.customerId) {
-            recalculateCustomerMetrics(oldTxn.customerId)
-            recalculateCustomerMetrics(targetCustomerId)
-        } else {
-            recalculateCustomerMetrics(targetCustomerId)
+            // Insert audit log
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = oldTxn.khataId,
+                    action = "TRANSACTION_EDITED",
+                    entityType = "TRANSACTION",
+                    entityId = id,
+                    description = auditDescription,
+                    timestamp = now
+                )
+            )
+
+            // Recalculate customer metrics deterministically from complete transaction history
+            if (targetCustomerId != oldTxn.customerId) {
+                recalculateCustomerMetricsInternal(oldTxn.customerId)
+                recalculateCustomerMetricsInternal(targetCustomerId)
+            } else {
+                recalculateCustomerMetricsInternal(targetCustomerId)
+            }
+
+            true
         }
-
-        true
     }
 
     /**
      * Recalculates customer balance, total credit, total payment, and transaction count
      * purely deterministically from active transactions.
-     * Also updates each transaction's running previousBalance and newBalance in the ledger.
+     * Also batch-updates each transaction's running previousBalance and newBalance in the ledger.
      */
     suspend fun recalculateCustomerMetrics(customerId: Long) = withContext(Dispatchers.IO) {
-        val customer = customerDao.getCustomerById(customerId) ?: return@withContext
-        val allTxns = transactionDao.getAllActiveTransactionsSync()
-            .filter { it.customerId == customerId }
-            .sortedWith(compareBy({ it.date }, { it.id }))
+        db.withTransaction {
+            recalculateCustomerMetricsInternal(customerId)
+        }
+    }
+
+    private suspend fun recalculateCustomerMetricsInternal(customerId: Long) {
+        val customer = customerDao.getCustomerById(customerId) ?: return
+        val allTxns = transactionDao.getActiveTransactionsForCustomerSync(customerId)
 
         var runningBalance = 0L
         var totalCredit = 0L
         var totalPayment = 0L
         var lastDate: Long? = null
+        val changedTxns = mutableListOf<TransactionEntity>()
 
         for (t in allTxns) {
             val prevBalance = runningBalance
@@ -438,7 +476,7 @@ class TallyRepository(private val db: AppDatabase) {
             val newBal = runningBalance
 
             if (t.previousBalance != prevBalance || t.newBalance != newBal) {
-                transactionDao.updateTransaction(
+                changedTxns.add(
                     t.copy(
                         previousBalance = prevBalance,
                         newBalance = newBal
@@ -446,6 +484,10 @@ class TallyRepository(private val db: AppDatabase) {
                 )
             }
             lastDate = t.date
+        }
+
+        if (changedTxns.isNotEmpty()) {
+            transactionDao.updateTransactions(changedTxns)
         }
 
         customerDao.updateCustomer(
@@ -483,15 +525,17 @@ class TallyRepository(private val db: AppDatabase) {
     fun getTrashCustomers(): Flow<List<CustomerEntity>> = customerDao.getTrashCustomers()
     fun getTrashTransactions(): Flow<List<TransactionEntity>> = transactionDao.getTrashTransactions()
     suspend fun emptyTrash() = withContext(Dispatchers.IO) {
-        customerDao.emptyTrash()
-        transactionDao.emptyTrash()
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                action = "TRASH_EMPTIED",
-                entityType = "TRASH",
-                description = "রিসাইকেল বিন সম্পূর্ণ খালি করা হয়েছে"
+        db.withTransaction {
+            customerDao.emptyTrash()
+            transactionDao.emptyTrash()
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    action = "TRASH_EMPTIED",
+                    entityType = "TRASH",
+                    description = "রিসাইকেল বিন সম্পূর্ণ খালি করা হয়েছে"
+                )
             )
-        )
+        }
     }
 
     // Audit logs
@@ -555,31 +599,33 @@ class TallyRepository(private val db: AppDatabase) {
         reminders: List<ReminderEntity>,
         merge: Boolean
     ) = withContext(Dispatchers.IO) {
-        if (!merge) {
-            db.clearAllTables()
-        }
-        for (k in khatas) {
-            khataDao.insertKhata(k)
-        }
-        for (c in customers) {
-            customerDao.insertCustomer(c)
-        }
-        for (t in transactions) {
-            transactionDao.insertTransaction(t)
-        }
-        for (r in reminders) {
-            reminderDao.insertReminder(r)
-        }
-        // Recalculate balances
-        for (c in customers) {
-            recalculateCustomerMetrics(c.id)
-        }
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                action = if (merge) "RESTORE_MERGE" else "RESTORE_FULL",
-                entityType = "BACKUP",
-                description = "ব্যাকআপ রিস্টোর সম্পন্ন হয়েছে (${customers.size} কাস্টমার, ${transactions.size} লেনদেন)"
+        db.withTransaction {
+            if (!merge) {
+                db.clearAllTables()
+            }
+            if (khatas.isNotEmpty()) {
+                khataDao.insertKhatas(khatas)
+            }
+            if (customers.isNotEmpty()) {
+                customerDao.insertCustomers(customers)
+            }
+            if (transactions.isNotEmpty()) {
+                transactionDao.insertTransactions(transactions)
+            }
+            if (reminders.isNotEmpty()) {
+                reminderDao.insertReminders(reminders)
+            }
+            // Recalculate balances deterministically inside the same transaction
+            for (c in customers) {
+                recalculateCustomerMetricsInternal(c.id)
+            }
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    action = if (merge) "RESTORE_MERGE" else "RESTORE_FULL",
+                    entityType = "BACKUP",
+                    description = "ব্যাকআপ রিস্টোর সম্পন্ন হয়েছে (${customers.size} কাস্টমার, ${transactions.size} লেনদেন)"
+                )
             )
-        )
+        }
     }
 }

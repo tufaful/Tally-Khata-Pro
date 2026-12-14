@@ -199,7 +199,7 @@ fun CustomerListScreen(
                     .padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(CustomerFilter.values()) { filter ->
+                items(CustomerFilter.entries, key = { it.name }) { filter ->
                     val isSelected = filter == currentFilter
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -237,7 +237,7 @@ fun CustomerListScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(customers) { customer ->
+                    items(customers, key = { it.id }) { customer ->
                         CustomerListItemCard(
                             customer = customer,
                             privacyMode = privacyMode,

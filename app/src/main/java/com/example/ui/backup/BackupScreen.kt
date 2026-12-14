@@ -180,7 +180,7 @@ fun BackupScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            AutoBackupSchedule.values().forEach { sched ->
+                            AutoBackupSchedule.entries.forEach { sched ->
                                 val isSelected = sched == autoBackupSchedule
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -222,7 +222,7 @@ fun BackupScreen(
                     )
                 }
             } else {
-                items(backups) { record ->
+                items(backups, key = { it.id }) { record ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -262,7 +262,7 @@ fun BackupScreen(
                                     onClick = {
                                         val file = File(record.filePath)
                                         scope.launch {
-                                            val preview = LocalBackupManager.inspectBackupFile(file)
+                                            val preview = LocalBackupManager.inspectBackupFile(context, file)
                                             previewBackupInfo = preview
                                         }
                                     },

@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,41 +108,29 @@ fun TallyApp(
     viewModel: MainViewModel,
     navController: NavHostController = rememberNavController()
 ) {
-    // State observation
-    val onboardingDone by viewModel.onboardingDone.collectAsState()
-    val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
-    val pinEnabled by viewModel.pinEnabled.collectAsState()
-    val pinCode by viewModel.pinCode.collectAsState()
+    // App-level shell state observation (lifecycle-aware)
+    val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
+    val isAppUnlocked by viewModel.isAppUnlocked.collectAsStateWithLifecycle()
+    val pinEnabled by viewModel.pinEnabled.collectAsStateWithLifecycle()
+    val pinLockoutUntil by viewModel.pinLockoutUntil.collectAsStateWithLifecycle()
 
-    val language by viewModel.language.collectAsState()
-    val themeMode by viewModel.themeMode.collectAsState()
-    val privacyMode by viewModel.privacyMode.collectAsState()
+    val language by viewModel.language.collectAsStateWithLifecycle()
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val privacyMode by viewModel.privacyMode.collectAsStateWithLifecycle()
 
-    val activeKhata by viewModel.activeKhata.collectAsState()
-    val allKhatas by viewModel.allKhatas.collectAsState()
-    val businessName by viewModel.businessName.collectAsState()
-    val ownerName by viewModel.ownerName.collectAsState()
-    val phone by viewModel.phone.collectAsState()
-    val address by viewModel.address.collectAsState()
+    val activeKhata by viewModel.activeKhata.collectAsStateWithLifecycle()
+    val allKhatas by viewModel.allKhatas.collectAsStateWithLifecycle()
+    val businessName by viewModel.businessName.collectAsStateWithLifecycle()
+    val ownerName by viewModel.ownerName.collectAsStateWithLifecycle()
+    val phone by viewModel.phone.collectAsStateWithLifecycle()
+    val address by viewModel.address.collectAsStateWithLifecycle()
 
-    val dashboardSummary by viewModel.dashboardSummary.collectAsState()
-    val chartData by viewModel.chartData.collectAsState()
-    val recentTransactions by viewModel.recentTransactions.collectAsState()
-    val rawCustomers by viewModel.rawCustomers.collectAsState()
-    val filteredCustomers by viewModel.filteredCustomers.collectAsState()
-    val allTransactions by viewModel.activeKhataTransactions.collectAsState()
-    val pendingReminders by viewModel.pendingReminders.collectAsState()
-    val customerFilter by viewModel.customerFilter.collectAsState()
-    val customerSort by viewModel.customerSort.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
+    // Needed at root for bottom-bar badge and dialog selections
+    val pendingReminders by viewModel.pendingReminders.collectAsStateWithLifecycle()
+    val rawCustomers by viewModel.rawCustomers.collectAsStateWithLifecycle()
 
-    val backupRecords by viewModel.backupRecords.collectAsState()
-    val autoBackupSchedule by viewModel.autoBackupSchedule.collectAsState()
-    val detectedBackupForAutoRestore by viewModel.detectedBackupForAutoRestore.collectAsState()
-    val isRestoringBackup by viewModel.isRestoringBackup.collectAsState()
-    val trashCustomers by viewModel.trashCustomers.collectAsState()
-    val trashTransactions by viewModel.trashTransactions.collectAsState()
-    val auditLogs by viewModel.auditLogs.collectAsState()
+    val detectedBackupForAutoRestore by viewModel.detectedBackupForAutoRestore.collectAsStateWithLifecycle()
+    val isRestoringBackup by viewModel.isRestoringBackup.collectAsStateWithLifecycle()
 
     // Dialog state holders
     var showKhataDialog by remember { mutableStateOf(false) }
@@ -158,13 +147,8 @@ fun TallyApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    // Initial Loading state
-    if (onboardingDone == null || pinEnabled == null || language == null || themeMode == null) {
-        return
-    }
-
-    val safeLanguage = language!!
-    val safeThemeMode = themeMode!!
+    val safeLanguage = language
+    val safeThemeMode = themeMode
 
     val isBangla = safeLanguage == AppLanguage.BANGLA
     val currentKhataName = activeKhata?.name ?: (if (isBangla) "মূল খাতা" else "Main Ledger")
@@ -204,10 +188,11 @@ fun TallyApp(
     }
 
     // Check PIN Lock
-    if (pinEnabled == true && !isAppUnlocked) {
+    if (pinEnabled && !isAppUnlocked) {
         PinLockScreen(
-            correctPin = pinCode,
+            lockoutUntilMs = pinLockoutUntil,
             language = safeLanguage,
+            onVerifyPin = { enteredPin, onResult -> viewModel.verifyPin(enteredPin, onResult) },
             onSuccess = { viewModel.unlockApp() }
         )
         return
@@ -328,6 +313,10 @@ fun TallyApp(
         ) {
             // 1. Home Dashboard
             composable(Screen.Home.route) {
+                val dashboardSummary by viewModel.dashboardSummary.collectAsStateWithLifecycle()
+                val chartData by viewModel.chartData.collectAsStateWithLifecycle()
+                val recentTransactions by viewModel.recentTransactions.collectAsStateWithLifecycle()
+
                 HomeScreen(
                     khataName = currentKhataName,
                     businessName = businessName,
@@ -373,6 +362,11 @@ fun TallyApp(
 
             // 2. Customers List
             composable(Screen.Customers.route) {
+                val filteredCustomers by viewModel.filteredCustomers.collectAsStateWithLifecycle()
+                val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+                val customerFilter by viewModel.customerFilter.collectAsStateWithLifecycle()
+                val customerSort by viewModel.customerSort.collectAsStateWithLifecycle()
+
                 CustomerListScreen(
                     khataName = currentKhataName,
                     businessName = businessName,
@@ -402,7 +396,10 @@ fun TallyApp(
             ) { backStackEntry ->
                 val customerId = backStackEntry.arguments?.getLong("customerId") ?: 0L
                 val customer = rawCustomers.find { it.id == customerId }
-                val customerTxns = allTransactions.filter { it.customerId == customerId }
+                val allTransactions by viewModel.activeKhataTransactions.collectAsStateWithLifecycle()
+                val customerTxns = remember(allTransactions, customerId) {
+                    allTransactions.filter { it.customerId == customerId }
+                }
 
                 if (customer != null) {
                     CustomerDetailScreen(
@@ -430,6 +427,8 @@ fun TallyApp(
 
             // 4. Reports Screen
             composable(Screen.Reports.route) {
+                val allTransactions by viewModel.activeKhataTransactions.collectAsStateWithLifecycle()
+
                 ReportsScreen(
                     khataName = currentKhataName,
                     businessName = businessName,
@@ -473,7 +472,7 @@ fun TallyApp(
                     address = address,
                     language = safeLanguage,
                     themeMode = safeThemeMode,
-                    pinLockEnabled = pinEnabled ?: false,
+                    pinLockEnabled = pinEnabled,
                     privacyMode = privacyMode,
                     onKhataClick = { showKhataDialog = true },
                     onTogglePrivacy = { viewModel.togglePrivacyMode() },
@@ -481,6 +480,7 @@ fun TallyApp(
                     onSetThemeMode = { viewModel.setThemeMode(it) },
                     onUpdateProfile = { b, o, p, a -> viewModel.updateProfile(b, o, p, a) },
                     onSetPinLock = { enabled, pin -> viewModel.setPin(pin, enabled) },
+                    onVerifyPin = { enteredPin, onResult -> viewModel.verifyPin(enteredPin, onResult) },
                     onNavigateToBackup = { navController.navigate(Screen.Backup.route) },
                     onNavigateToTrash = { navController.navigate(Screen.Trash.route) },
                     onNavigateToAuditLogs = { navController.navigate(Screen.Audit.route) }
@@ -489,6 +489,9 @@ fun TallyApp(
 
             // 7. Backup Screen
             composable(Screen.Backup.route) {
+                val backupRecords by viewModel.backupRecords.collectAsStateWithLifecycle()
+                val autoBackupSchedule by viewModel.autoBackupSchedule.collectAsStateWithLifecycle()
+
                 BackupScreen(
                     backups = backupRecords,
                     autoBackupSchedule = autoBackupSchedule,
@@ -530,6 +533,9 @@ fun TallyApp(
 
             // 8. Trash Screen
             composable(Screen.Trash.route) {
+                val trashCustomers by viewModel.trashCustomers.collectAsStateWithLifecycle()
+                val trashTransactions by viewModel.trashTransactions.collectAsStateWithLifecycle()
+
                 TrashScreen(
                     trashCustomers = trashCustomers,
                     trashTransactions = trashTransactions,
@@ -545,6 +551,8 @@ fun TallyApp(
 
             // 9. Audit Log Screen
             composable(Screen.Audit.route) {
+                val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
+
                 AuditLogScreen(
                     logs = auditLogs,
                     language = safeLanguage,
