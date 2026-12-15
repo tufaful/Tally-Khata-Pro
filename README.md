@@ -3,7 +3,7 @@
 [![GitHub Repo](https://img.shields.io/badge/GitHub-Tally--Khata--Pro-181717.svg?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro)
 [![Latest Release](https://img.shields.io/github/v/release/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/releases)
 [![Stars](https://img.shields.io/github/stars/tufaful/Tally-Khata-Pro?style=flat&logo=github)](https://github.com/tufaful/Tally-Khata-Pro/stargazers)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0+-3DDC84.svg?style=flat&logo=android)](https://www.android.com/)
 [![Language](https://img.shields.io/badge/Kotlin-2.2+-7F52FF.svg?style=flat&logo=kotlin)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4.svg?style=flat&logo=jetpackcompose)](https://developer.android.com/jetpack/compose)
@@ -50,7 +50,7 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 | **Recycle Bin (Trash)** | Soft-delete protection allowing 30-day recovery of deleted customers and transactions. |
 | **Audit Logs & History** | Comprehensive chronological timeline of all ledger edits and entry changes. |
 | **Automated & Manual Backup** | Create timestamped local database backups verified with SHA-256 checksums. |
-| **Harden PIN Lock Security** | Salted PBKDF2-HMAC-SHA256 PIN hashing with persistent brute-force lockout. |
+| **Hardened PIN Lock Security** | Salted PBKDF2-HMAC-SHA256 PIN hashing with persistent brute-force lockout. |
 | **Privacy Mode & Screen Guard** | Mask financial balances in public and block screenshots/task-switcher previews via `FLAG_SECURE`. |
 | **Material Design 3** | Modern UI supporting dynamic system color schemes, light mode, and dark mode. |
 
@@ -113,6 +113,8 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
    ```bash
    ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.ExampleUnitTest"
    ```
+
+---
 
 ## 🛠 Tech Stack & Architecture
 
@@ -177,23 +179,25 @@ TallyKhata Pro is engineered with strict privacy safeguards:
 
 ## 🤝 Contributing
 
-Contributions, feature suggestions, and bug reports are welcome!
+Contributions, feature suggestions, and bug reports are welcome! Please read [CONTRIBUTING.md](https://github.com/tufaful/Tally-Khata-Pro/blob/main/CONTRIBUTING.md) before submitting changes.
 1. Fork the [Repository](https://github.com/tufaful/Tally-Khata-Pro/fork).
 2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`).
 3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`).
 4. Push to the Branch (`git push origin feature/AmazingFeature`).
 5. Open a [Pull Request](https://github.com/tufaful/Tally-Khata-Pro/pulls).
 
-For issues, questions, or ideas, feel free to open a ticket on [GitHub Issues](https://github.com/tufaful/Tally-Khata-Pro/issues).
+For issues, questions, or ideas, feel free to open a ticket on [GitHub Issues](https://github.com/tufaful/Tally-Khata-Pro/issues). To report a security issue privately, see [SECURITY.md](https://github.com/tufaful/Tally-Khata-Pro/blob/main/SECURITY.md).
 
 ---
 
 ## 📄 License
 
-This project is licensed under the **MIT License** — see the [LICENSE](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE) file for details.
+Copyright 2026 **Tufaful Ambia**
+
+Licensed under the **Apache License, Version 2.0** (the "License"); you may not use this project except in compliance with the License. See the [LICENSE](https://github.com/tufaful/Tally-Khata-Pro/blob/main/LICENSE) and [NOTICE](https://github.com/tufaful/Tally-Khata-Pro/blob/main/NOTICE) files for full details.
 
 ---
 
 <p align="center">
-  <b>TallyKhata Pro</b> • Built with Kotlin & Jetpack Compose
+  <b>TallyKhata Pro</b> • Developed by <b>Tufaful Ambia</b> • Built with Kotlin & Jetpack Compose
 </p>

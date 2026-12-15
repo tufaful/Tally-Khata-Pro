@@ -1,21 +1,39 @@
+# Build & Gradle artifacts
 *.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/caches
-/.idea/libraries
+.gradle/
+.kotlin/
+/build/
+/app/build/
+/.build-outputs/
+/captures/
+/release-artifacts/
+.externalNativeBuild/
+.cxx/
+
+# Compiled Android packages (distributed via GitHub Releases)
+*.apk
+*.aab
+*.ap_
+
+# IDE & OS files
+/.idea/caches/
+/.idea/libraries/
 /.idea/modules.xml
 /.idea/workspace.xml
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+Thumbs.db
+
+# Local configuration & secrets (NEVER commit)
+/local.properties
 local.properties
 .env
 debug.keystore
 *.jks
 *.keystore
 *.p12
+keystore_base64.txt
+
+# Workspace metadata
+/.aistudio/
