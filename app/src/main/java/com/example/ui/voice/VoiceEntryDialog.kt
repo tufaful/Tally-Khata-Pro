@@ -155,7 +155,11 @@ fun VoiceEntryDialog(
                                     }
                                     speechLauncher.launch(intent)
                                 } catch (e: Exception) {
-                                    // Fallback to text input
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (isBangla) "আপনার ডিভাইসে ভয়েস রিকগনিশন সমর্থন করছে না। অনুগ্রহ করে লিখে বা উদাহরণে ট্যাপ করুন।" else "Speech recognition not supported on this device. Please type or tap sample.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
                                 }
                             }
                             .testTag("voice_mic_button"),
@@ -343,7 +347,13 @@ fun VoiceEntryDialog(
 
                             Button(
                                 onClick = {
-                                    val customerId = parsed.matchedCustomer?.id ?: customers.firstOrNull()?.id ?: 1L
+                                    val targetName = parsed.detectedCustomerName.trim()
+                                    val resolvedCustomer = parsed.matchedCustomer
+                                        ?: customers.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+                                        ?: customers.firstOrNull { it.name.contains(targetName, ignoreCase = true) || targetName.contains(it.name, ignoreCase = true) }
+                                        ?: customers.firstOrNull()
+                                    val customerId = resolvedCustomer?.id ?: 1L
+
                                     onSaveTransaction(
                                         customerId,
                                         parsed.type,

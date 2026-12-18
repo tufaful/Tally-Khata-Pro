@@ -76,7 +76,7 @@ object VoiceTransactionParser {
             val customerCleanName = customer.name.trim()
             if (customerCleanName.isNotEmpty() &&
                 (text.contains(customerCleanName, ignoreCase = true) ||
-                 text.contains(customerCleanName.replace("কে", ""), ignoreCase = true))
+                 text.contains(customerCleanName.replace("কে", "").replace("এর", ""), ignoreCase = true))
             ) {
                 matchedCustomer = customer
                 detectedName = customer.name
@@ -86,11 +86,14 @@ object VoiceTransactionParser {
 
         // If no direct match, try extracting the first word/token before "কে" or " "
         if (matchedCustomer == null) {
-            val tokens = text.split(" ", "কে ")
+            val cleanText = text.replace("কে", " ").replace("এর", " ")
+            val tokens = cleanText.split(" ", "কে ")
             detectedName = tokens.firstOrNull()?.replace("কে", "")?.trim() ?: "নতুন কাস্টমার"
             // Search partially again
             matchedCustomer = existingCustomers.firstOrNull {
-                it.name.contains(detectedName, ignoreCase = true) || detectedName.contains(it.name, ignoreCase = true)
+                it.name.equals(detectedName, ignoreCase = true) ||
+                it.name.contains(detectedName, ignoreCase = true) ||
+                detectedName.contains(it.name, ignoreCase = true)
             }
         }
 
