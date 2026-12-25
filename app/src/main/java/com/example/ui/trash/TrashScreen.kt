@@ -1,9 +1,8 @@
 package com.example.ui.trash
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.PeopleOutline
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,8 +57,8 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.EmptyStateView
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.PaymentRed
+import com.example.ui.theme.TABULAR_NUMS
+import com.example.ui.theme.TallyTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,22 +74,23 @@ fun TrashScreen(
     onEmptyTrash: () -> Unit
 ) {
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
     var selectedTab by remember { mutableStateOf(0) }
     var showEmptyConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isBangla) "রিসাইকেল বিন (Trash)" else "Recycle Bin", fontWeight = FontWeight.Bold, color = Color.White) },
+                title = { Text(if (isBangla) "রিসাইকেল বিন" else "Recycle Bin", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary) },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onPrimary)
                     }
                 },
                 actions = {
                     if (trashCustomers.isNotEmpty() || trashTransactions.isNotEmpty()) {
                         IconButton(onClick = { showEmptyConfirm = true }) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = "Empty Trash", tint = Color.White)
+                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Empty Trash", tint = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 },
@@ -127,11 +128,11 @@ fun TrashScreen(
             }
 
             if (selectedTab == 0) {
-                // Customers Tab
                 if (trashCustomers.isEmpty()) {
                     EmptyStateView(
                         title = if (isBangla) "রিসাইকেল বিনে কোনো কাস্টমার নেই" else "No deleted customers",
-                        subtitle = if (isBangla) "মুছে ফেলা কাস্টমার এখানে জমা হবে" else "Deleted customers will appear here"
+                        subtitle = if (isBangla) "মুছে ফেলা কাস্টমার এখানে জমা হবে" else "Deleted customers will appear here",
+                        icon = Icons.Outlined.PeopleOutline
                     )
                 } else {
                     LazyColumn(
@@ -143,9 +144,10 @@ fun TrashScreen(
                         items(trashCustomers, key = { it.id }) { customer ->
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -157,36 +159,35 @@ fun TrashScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = customer.name,
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold
+                                            style = MaterialTheme.typography.titleSmall
                                         )
                                         if (customer.phone.isNotEmpty()) {
                                             Text(
                                                 text = customer.phone,
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.mutedText
                                             )
                                         }
                                         Text(
-                                            text = "বাকি: ৳${customer.currentBalance}",
-                                            fontSize = 12.sp,
-                                            color = if (customer.currentBalance > 0) CreditGreen else PaymentRed
+                                            text = (if (isBangla) "বাকি: " else "Balance: ") + BanglaUtils.formatTaka(customer.currentBalance, isBangla),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR_NUMS),
+                                            color = if (customer.currentBalance > 0) colors.credit else if (customer.currentBalance < 0) colors.payment else colors.settled
                                         )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedButton(
                                             onClick = { onRestoreCustomer(customer.id) },
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.testTag("restore_customer_${customer.id}")
                                         ) {
-                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(if (isBangla) "পুনরুদ্ধার" else "Restore", fontSize = 11.sp)
                                         }
 
                                         IconButton(onClick = { onPermanentDeleteCustomer(customer.id) }) {
-                                            Icon(Icons.Default.DeleteForever, contentDescription = "Delete Forever", tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Delete Forever", tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -195,11 +196,11 @@ fun TrashScreen(
                     }
                 }
             } else {
-                // Transactions Tab
                 if (trashTransactions.isEmpty()) {
                     EmptyStateView(
                         title = if (isBangla) "রিসাইকেল বিনে কোনো লেনদেন নেই" else "No deleted transactions",
-                        subtitle = if (isBangla) "মুছে ফেলা লেনদেন এখানে জমা হবে" else "Deleted transactions will appear here"
+                        subtitle = if (isBangla) "মুছে ফেলা লেনদেন এখানে জমা হবে" else "Deleted transactions will appear here",
+                        icon = Icons.Outlined.ReceiptLong
                     )
                 } else {
                     LazyColumn(
@@ -212,9 +213,10 @@ fun TrashScreen(
                             val isCredit = txn.type == TransactionType.CREDIT.name
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -225,31 +227,30 @@ fun TrashScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (isCredit) (if (isBangla) "পাওনা: ৳${txn.amount}" else "Credit: ৳${txn.amount}") else (if (isBangla) "জমা: ৳${txn.amount}" else "Payment: ৳${txn.amount}"),
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isCredit) CreditGreen else PaymentRed
+                                            text = (if (isCredit) (if (isBangla) "পাওনা: " else "Credit: ") else (if (isBangla) "জমা: " else "Payment: ")) + BanglaUtils.formatTaka(txn.amount, isBangla),
+                                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMS),
+                                            color = if (isCredit) colors.credit else colors.payment
                                         )
                                         Text(
                                             text = "${BanglaUtils.formatDate(txn.date, isBangla)} ${if (txn.note.isNotEmpty()) "• ${txn.note}" else ""}",
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.mutedText
                                         )
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedButton(
                                             onClick = { onRestoreTransaction(txn.id) },
-                                            shape = RoundedCornerShape(8.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier.testTag("restore_txn_${txn.id}")
                                         ) {
-                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text(if (isBangla) "পুনরুদ্ধার" else "Restore", fontSize = 11.sp)
                                         }
 
                                         IconButton(onClick = { onPermanentDeleteTransaction(txn.id) }) {
-                                            Icon(Icons.Default.DeleteForever, contentDescription = "Delete Forever", tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Outlined.DeleteForever, contentDescription = "Delete Forever", tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }

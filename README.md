@@ -34,6 +34,7 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 - **Accurate Balance Calculation:** Automatically computes real-time dues, receivables, and payables across all customers.
 - **Voice Transaction Support:** Speak natural phrases to quickly populate amounts and transaction notes.
 - **Digital Receipts:** Generate printable, professional transaction vouchers to share with customers via WhatsApp, Messenger, or SMS.
+- **Bilingual Experience:** Full Bangla & English support with bundled **Hind Siliguri** typography and tabular numerals (`tnum`) for neatly aligned financial amounts.
 - **Built-in Recycle Bin:** Safely restore accidentally deleted customer accounts or transactions within 30 days.
 
 ---
@@ -45,14 +46,16 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 | **Multi-Khata Management** | Organize separate ledgers for multiple stores, wholesale businesses, or personal accounts. |
 | **Customer Credit Ledger** | Keep detailed records of balances, contact numbers, transaction history, and custom notes. |
 | **Smart Voice Entry** | Speech-to-text input to rapidly record sales, payments, and credit entries on the go. |
+| **Built-in Calculator** | Quick inline arithmetic calculation directly during transaction entry. |
 | **Digital Memo & Voucher** | One-tap digital PDF receipt generation with instant sharing to messaging apps. |
 | **CSV & Report Export** | Export filtered transaction history and reports safely with formula-injection protection. |
+| **Interactive Charts** | Animated 7-day credit and payment bar charts with clean reference guides on Home and Reports. |
 | **Recycle Bin (Trash)** | Soft-delete protection allowing 30-day recovery of deleted customers and transactions. |
 | **Audit Logs & History** | Comprehensive chronological timeline of all ledger edits and entry changes. |
 | **Automated & Manual Backup** | Create timestamped local database backups verified with SHA-256 checksums. |
 | **Hardened PIN Lock Security** | Salted PBKDF2-HMAC-SHA256 PIN hashing with persistent brute-force lockout. |
 | **Privacy Mode & Screen Guard** | Mask financial balances in public and block screenshots/task-switcher previews via `FLAG_SECURE`. |
-| **Material Design 3** | Modern UI supporting dynamic system color schemes, light mode, and dark mode. |
+| **Bilingual M3 Design** | Clean Bangla & English Material Design 3 UI with an Emerald Teal brand palette, semantic credit/payment colors, bundled Hind Siliguri font, and light/dark modes. |
 
 ---
 
@@ -111,53 +114,70 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 
 4. **Run Unit Tests:**
    ```bash
-   ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.ExampleUnitTest"
+   ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.VoiceTransactionParserUnitTest" --tests "com.example.ExampleUnitTest"
    ```
+
+> **Note:** An `.env.example` placeholder file is included in the repository root for the Secrets Gradle Plugin; no API keys are required because the app runs completely offline.
 
 ---
 
 ## 🛠 Tech Stack & Architecture
 
-- **Language:** [Kotlin](https://kotlinlang.org/) (Coroutines, StateFlow, Flow)
-- **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3)
+- **Language:** [Kotlin 2.2+](https://kotlinlang.org/) (Coroutines, StateFlow, Flow)
+- **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3) & custom semantic theme tokens (`TallyTheme.colors`)
+- **Typography:** Bundled **Hind Siliguri** (`res/font/hind_siliguri.ttf`) with tabular numerals (`tnum`) for crisp Bangla & English readability
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) with Clean Unidirectional Data Flow
-- **Local Persistence:** [Room Database](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs, TypeConverters, and atomic transactions
-- **Preferences:** [Jetpack DataStore](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences & security states
-- **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, Dispatchers.IO, Dispatchers.Default)
-- **Build System:** Gradle (Kotlin DSL - `.gradle.kts`) with R8 code and resource shrinking for release builds
+- **Local Persistence:** [Room Database 2.7](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs and atomic `withTransaction` operations
+- **Preferences:** [Jetpack DataStore 1.1](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences & security states
+- **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, `Dispatchers.IO`, `Dispatchers.Default`)
+- **Build System:** Gradle (Kotlin DSL - `.gradle.kts`), AGP 9.1+, KSP, and R8 code/resource shrinking for release builds
 
 ---
 
 ## 📂 Project Structure
 
 ```text
-app/src/main/java/com/example/
-├── data/
-│   ├── dao/                       # Khata, Customer, Transaction & Reminder DAOs
-│   ├── database/                  # Room database configuration & converters
-│   ├── model/                     # Entities (Khata, Customer, Transaction, Reminder, AuditLog)
-│   ├── preferences/               # Salted PIN hashing, DataStore preferences & lockout state
-│   └── repository/                # Repository layer with atomic db.withTransaction operations
-├── domain/
-│   ├── backup/                    # LocalBackupManager with SHA-256 verification & path confinement
-│   ├── csv/                       # CsvExportHelper with spreadsheet formula injection protection
-│   ├── pdf/                       # ReceiptPdfGenerator for digital voucher exports
-│   └── security/                  # PBKDF2 hashing, phone/filename sanitizers & path verifiers
-├── ui/
-│   ├── backup/                    # Backup and restore management screen
-│   ├── common/                    # Shared M3 cards, buttons, badges, and components
-│   ├── customer/                  # Customer detail, credit history, and ledger view
-│   ├── home/                      # Dashboard summary cards, khata switcher, customer list
-│   ├── navigation/                # Type-safe navigation routes & NavHost
-│   ├── receipt/                   # Digital receipt preview & share dialog
-│   ├── reminders/                 # Due payment reminders screen
-│   ├── reports/                   # Financial reports, charts, CSV & PDF export
-│   ├── security/                  # PinLockScreen with live lockout countdown timer
-│   ├── settings/                  # App preferences, theme, PIN configuration & backup
-│   ├── theme/                     # M3 ColorScheme, Typography, Shapes
-│   ├── trash/                     # Recycle bin with 30-day restore/cleanup
-│   └── MainViewModel.kt           # Central state holder with background calculation
-└── MainActivity.kt                # WindowManager FLAG_SECURE & lifecycle-aware locking
+app/src/main/
+├── java/com/example/
+│   ├── data/
+│   │   ├── dao/                   # AuditLog, Backup, Customer, Khata, Reminder & Transaction DAOs
+│   │   ├── database/              # Room database configuration (AppDatabase)
+│   │   ├── entities/              # Room entities (Khata, Customer, Transaction, Reminder, AuditLog, Backup)
+│   │   ├── preferences/           # Salted PIN hashing, DataStore preferences & lockout state
+│   │   └── repository/            # Repository layer with atomic db.withTransaction operations
+│   ├── domain/
+│   │   ├── backup/                # LocalBackupManager with SHA-256 verification & path confinement
+│   │   ├── calculator/            # CalculatorEngine for inline transaction arithmetic
+│   │   ├── csv/                   # CsvExportHelper with spreadsheet formula injection protection
+│   │   ├── model/                 # Domain models, enums (AppLanguage, AppThemeMode) & summaries
+│   │   ├── parser/                # VoiceTransactionParser for Bangla/English voice entries
+│   │   ├── pdf/                   # ReceiptPdfGenerator for digital voucher exports
+│   │   ├── security/              # PBKDF2 hashing, phone/filename sanitizers & path verifiers
+│   │   └── utils/                 # BanglaUtils for numeral/currency formatting & localization
+│   ├── ui/
+│   │   ├── audit/                 # AuditLogScreen for ledger change history
+│   │   ├── backup/                # BackupScreen & AutoRestoreBackupDialog
+│   │   ├── common/                # Shared M3 headers, ledger rows, section headers & empty states
+│   │   ├── customer/              # Customer list, detail ledger view & AddCustomerDialog
+│   │   ├── home/                  # Dashboard summary cards, quick actions & animated 7-day chart
+│   │   ├── khata/                 # KhataManagementDialog for multi-ledger switching
+│   │   ├── navigation/            # TallyNavHost & bottom navigation bar
+│   │   ├── onboarding/            # OnboardingScreen with initial language & shop setup
+│   │   ├── receipt/               # Digital receipt preview & share dialog
+│   │   ├── reminders/             # Due payment reminders screen
+│   │   ├── reports/               # Financial reports, animated charts, CSV & PDF export
+│   │   ├── security/              # PinLockScreen with live lockout countdown timer
+│   │   ├── settings/              # Business profile, theme, language, PIN lock & About dialog
+│   │   ├── theme/                 # M3 ColorScheme, TallyTheme semantic colors, Typography & Shapes
+│   │   ├── transaction/           # Add, Edit & Options dialogs for transactions
+│   │   ├── trash/                 # Recycle bin with 30-day restore/cleanup
+│   │   ├── voice/                 # VoiceEntryDialog for speech-to-text entry
+│   │   ├── MainViewModel.kt       # Central state holder with background calculation
+│   │   └── MainViewModelFactory.kt
+│   └── MainActivity.kt            # WindowManager FLAG_SECURE & lifecycle-aware locking
+└── res/
+    └── font/
+        └── hind_siliguri.ttf      # Bundled Bangla & English UI font
 ```
 
 ---

@@ -224,11 +224,10 @@ fun TransactionOptionsDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Option 1: ✏️ Edit
                 OptionActionRow(
                     icon = Icons.Default.Edit,
-                    iconTint = SleekTeal,
-                    title = if (isBangla) "✏️ লেনদেন তথ্য পরিবর্তন (Edit)" else "✏️ Edit Transaction",
+                    iconTint = MaterialTheme.colorScheme.primary,
+                    title = if (isBangla) "লেনদেন পরিবর্তন" else "Edit Transaction",
                     subtitle = if (isBangla) "ধরন, পরিমাণ, তারিখ, দর ও বিবরণ পরিবর্তন করুন" else "Edit amount, type, date, note, etc.",
                     testTag = "btn_transaction_option_edit",
                     onClick = {
@@ -239,11 +238,10 @@ fun TransactionOptionsDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Option 2: 📄 View Receipt
                 OptionActionRow(
                     icon = Icons.Default.ReceiptLong,
-                    iconTint = Color(0xFF1E88E5),
-                    title = if (isBangla) "📄 রসিদ দেখুন / শেয়ার (Receipt)" else "📄 View / Share Receipt",
+                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    title = if (isBangla) "রসিদ দেখুন ও শেয়ার" else "View / Share Receipt",
                     subtitle = if (isBangla) "ডিজিটাল রসিদ দেখুন, PDF প্রিন্ট ও শেয়ার করুন" else "View digital receipt, download PDF, share",
                     testTag = "btn_transaction_option_receipt",
                     onClick = {
@@ -254,11 +252,10 @@ fun TransactionOptionsDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Option 3: 🗑️ Delete
                 OptionActionRow(
                     icon = Icons.Default.DeleteOutline,
                     iconTint = PaymentRed,
-                    title = if (isBangla) "🗑️ লেনদেন মুছে ফেলুন (Delete)" else "🗑️ Delete Transaction",
+                    title = if (isBangla) "লেনদেন মুছে ফেলুন" else "Delete Transaction",
                     subtitle = if (isBangla) "রিসাইকেল বিনে স্থানান্তর হবে এবং ব্যালেন্স সমন্বয় হবে" else "Move to Recycle Bin and adjust customer balance",
                     testTag = "btn_transaction_option_delete",
                     onClick = {

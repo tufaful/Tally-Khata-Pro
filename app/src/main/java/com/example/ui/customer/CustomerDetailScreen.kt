@@ -30,12 +30,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,14 +73,11 @@ import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
+import com.example.ui.common.LedgerSectionHeader
 import com.example.ui.common.TransactionRow
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.CreditGreenBorder
-import com.example.ui.theme.CreditGreenContainer
-import com.example.ui.theme.PaymentRed
-import com.example.ui.theme.PaymentRedBorder
-import com.example.ui.theme.PaymentRedContainer
-import com.example.ui.theme.SleekTeal
+import com.example.ui.theme.TABULAR_NUMS
+import com.example.ui.theme.TallyTheme
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,8 +102,29 @@ fun CustomerDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
 
+    val colors = TallyTheme.colors
     val isDue = customer.currentBalance > 0
-    val statusColor = if (isDue) CreditGreen else if (customer.currentBalance < 0) PaymentRed else Color.Gray
+    val isAdvance = customer.currentBalance < 0
+    val statusColor = when {
+        isDue -> colors.credit
+        isAdvance -> colors.payment
+        else -> colors.settled
+    }
+    val heroBg = when {
+        isDue -> colors.creditContainer
+        isAdvance -> colors.paymentContainer
+        else -> colors.settledContainer
+    }
+    val heroBorder = when {
+        isDue -> colors.creditBorder
+        isAdvance -> colors.paymentBorder
+        else -> colors.settledBorder
+    }
+    val heroLabel = when {
+        isDue -> if (isBangla) "বর্তমান মোট পাওনা" else "Current Due"
+        isAdvance -> if (isBangla) "বর্তমান মোট দেনা" else "Current Advance"
+        else -> if (isBangla) "হিসাব পরিশোধিত" else "Account Settled"
+    }
 
     Scaffold(
         topBar = {
@@ -126,9 +146,8 @@ fun CustomerDetailScreen(
                         if (subtitleText != null) {
                             Text(
                                 text = subtitleText,
-                                fontSize = 12.sp,
-                                color = SleekTeal,
-                                fontWeight = FontWeight.Medium
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
@@ -143,7 +162,7 @@ fun CustomerDetailScreen(
                         Icon(Icons.Default.Edit, contentDescription = "Edit Customer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { showDeleteConfirm = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Customer", tint = PaymentRed)
+                        Icon(Icons.Default.Delete, contentDescription = "Delete Customer", tint = colors.payment)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -155,50 +174,48 @@ fun CustomerDetailScreen(
             )
         },
         bottomBar = {
-            // Sticky Bottom Action Bar: + পাওনা / − জমা
             Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)),
+                modifier = Modifier.fillMaxWidth(),
                 tonalElevation = 0.dp,
                 color = MaterialTheme.colorScheme.surface
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = onAddCreditClick,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("detail_add_credit_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00796B))
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = if (isBangla) "+ পাওনা (বাকি)" else "+ Credit",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                    }
+                        Button(
+                            onClick = onAddCreditClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("detail_add_credit_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.credit)
+                        ) {
+                            Text(
+                                text = if (isBangla) "+ পাওনা" else "+ Credit",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
 
-                    Button(
-                        onClick = onAddPaymentClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("detail_add_payment_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC62828))
-                    ) {
-                        Text(
-                            text = if (isBangla) "− জমা (পরিশোধ)" else "− Payment",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
+                        Button(
+                            onClick = onAddPaymentClick,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("detail_add_payment_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.payment)
+                        ) {
+                            Text(
+                                text = if (isBangla) "− জমা" else "− Payment",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     }
                 }
             }
@@ -214,11 +231,11 @@ fun CustomerDetailScreen(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Big Balance Hero Card
                 Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = if (isDue) CreditGreenContainer else PaymentRedContainer),
-                    border = BorderStroke(1.dp, if (isDue) CreditGreenBorder else PaymentRedBorder),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = heroBg),
+                    border = BorderStroke(1.dp, heroBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -228,14 +245,13 @@ fun CustomerDetailScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = if (isDue) (if (isBangla) "বর্তমান মোট পাওনা (আপনি পাবেন)" else "Current Due (You'll Get)") else (if (isBangla) "বর্তমান মোট দেনা (অগ্রিম জমা)" else "Current Advance (You Owe)"),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = heroLabel,
+                            style = MaterialTheme.typography.labelLarge,
                             color = statusColor
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         AmountText(
-                            amount = customer.currentBalance,
+                            amount = abs(customer.currentBalance),
                             isPrivacyMode = privacyMode,
                             isBangla = isBangla,
                             fontSize = 32,
@@ -264,8 +280,8 @@ fun CustomerDetailScreen(
                         CustomerActionTile(
                             icon = Icons.Default.Call,
                             label = if (isBangla) "কল" else "Call",
-                            iconTint = Color(0xFF00796B),
-                            containerColor = Color(0xFFE0F2F1),
+                            iconTint = colors.credit,
+                            containerColor = colors.creditContainer,
                             testTag = "btn_call_customer",
                             onClick = {
                                 val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
@@ -294,8 +310,8 @@ fun CustomerDetailScreen(
                         CustomerActionTile(
                             icon = Icons.Default.Sms,
                             label = if (isBangla) "এসএমএস" else "SMS",
-                            iconTint = Color(0xFF1D4ED8),
-                            containerColor = Color(0xFFDBEAFE),
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
                             testTag = "btn_sms_customer",
                             onClick = {
                                 val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
@@ -328,8 +344,8 @@ fun CustomerDetailScreen(
                         CustomerActionTile(
                             icon = Icons.Default.Alarm,
                             label = if (isBangla) "তাগাদা" else "Alert",
-                            iconTint = Color(0xFFD97706),
-                            containerColor = Color(0xFFFEF3C7),
+                            iconTint = colors.warning,
+                            containerColor = colors.warningContainer,
                             testTag = "btn_reminder_customer",
                             onClick = { showReminderDialog = true },
                             modifier = Modifier.weight(1f)
@@ -338,8 +354,8 @@ fun CustomerDetailScreen(
                         CustomerActionTile(
                             icon = Icons.Default.Share,
                             label = if (isBangla) "শেয়ার" else "Share",
-                            iconTint = Color(0xFF7C3AED),
-                            containerColor = Color(0xFFEDE9FE),
+                            iconTint = colors.settled,
+                            containerColor = colors.settledContainer,
                             testTag = "btn_share_customer",
                             onClick = {
                                 val shareText = "হিসাবের বিবরণ: ${customer.name}\n${businessName}\nবর্তমান বাকি: ৳${customer.currentBalance}\nমোট পাওনা: ৳${customer.totalCredit}\nমোট জমা: ৳${customer.totalPayment}"
@@ -387,7 +403,7 @@ fun CustomerDetailScreen(
                                 isBangla = isBangla,
                                 fontSize = 14,
                                 fontWeight = FontWeight.Bold,
-                                color = CreditGreen
+                                color = colors.credit
                             )
                         }
 
@@ -404,8 +420,7 @@ fun CustomerDetailScreen(
                         ) {
                             Text(
                                 text = if (isBangla) "মোট জমা" else "Total Payment",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(3.dp))
@@ -415,7 +430,7 @@ fun CustomerDetailScreen(
                                 isBangla = isBangla,
                                 fontSize = 14,
                                 fontWeight = FontWeight.Bold,
-                                color = PaymentRed
+                                color = colors.payment
                             )
                         }
 
@@ -432,15 +447,13 @@ fun CustomerDetailScreen(
                         ) {
                             Text(
                                 text = if (isBangla) "মোট লেনদেন" else "Total Txns",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = if (isBangla) "${BanglaUtils.toBanglaDigits(customer.totalTransactions.toLong())} টি" else "${customer.totalTransactions} Txns",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -448,34 +461,56 @@ fun CustomerDetailScreen(
                 }
             }
 
-            // Transaction History Section Header
             item {
-                Text(
-                    text = if (isBangla) "লেনদেনের ইতিহাস (${BanglaUtils.toBanglaDigits(transactions.size.toLong())})" else "Transaction History (${transactions.size})",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                LedgerSectionHeader(
+                    title = if (isBangla) "লেনদেনের ইতিহাস (${BanglaUtils.toBanglaDigits(transactions.size.toLong())})" else "Transaction History (${transactions.size})"
                 )
             }
 
-            // Transactions
             if (transactions.isEmpty()) {
                 item {
-                    EmptyStateView(
-                        title = if (isBangla) "কোনো লেনদেন পাওয়া যায়নি" else "No transactions yet",
-                        subtitle = if (isBangla) "নিচের বাটন দিয়ে পাওনা বা জমা এন্ট্রি করুন" else "Add credit or payment using buttons below"
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        EmptyStateView(
+                            title = if (isBangla) "কোনো লেনদেন পাওয়া যায়নি" else "No transactions yet",
+                            subtitle = if (isBangla) "নিচের বাটন দিয়ে পাওনা বা জমা এন্ট্রি করুন" else "Add credit or payment using buttons below",
+                            icon = Icons.Outlined.ReceiptLong
+                        )
+                    }
                 }
             } else {
-                items(transactions, key = { it.id }) { txn ->
-                    TransactionRow(
-                        transaction = txn,
-                        customerName = customer.name,
-                        isPrivacyMode = privacyMode,
-                        isBangla = isBangla,
-                        onClick = { onTransactionClick(txn) },
-                        showCustomerName = false
-                    )
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            transactions.forEachIndexed { index, txn ->
+                                TransactionRow(
+                                    transaction = txn,
+                                    customerName = customer.name,
+                                    isPrivacyMode = privacyMode,
+                                    isBangla = isBangla,
+                                    onClick = { onTransactionClick(txn) },
+                                    showCustomerName = false,
+                                    asCard = false
+                                )
+                                if (index < transactions.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -561,7 +596,7 @@ fun CustomerDetailScreen(
             text = {
                 Text(
                     if (isBangla)
-                        "কাস্টমারকে রিসাইকেল বিনে (Trash) পাঠানো হবে। পরবর্তীতে পুনরুদ্ধার করতে পারবেন।"
+                        "কাস্টমারকে রিসাইকেল বিনে পাঠানো হবে। পরবর্তীতে পুনরুদ্ধার করতে পারবেন।"
                     else
                         "The customer will be moved to the Recycle Bin."
                 )

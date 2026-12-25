@@ -21,17 +21,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,16 +55,11 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.CustomerFilter
 import com.example.domain.model.CustomerSort
 import com.example.domain.utils.BanglaUtils
-import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
 import com.example.ui.common.TallyHeader
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.CreditGreenContainer
-import com.example.ui.theme.OnCreditGreenContainer
-import com.example.ui.theme.OnPaymentRedContainer
-import com.example.ui.theme.PaymentRed
-import com.example.ui.theme.PaymentRedContainer
-import com.example.ui.theme.SleekTeal
+import com.example.ui.theme.TABULAR_NUMS
+import com.example.ui.theme.TallyTheme
+import kotlin.math.abs
 
 @Composable
 fun CustomerListScreen(
@@ -89,6 +81,7 @@ fun CustomerListScreen(
     onAddCustomerClick: () -> Unit
 ) {
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     Box(
@@ -97,7 +90,6 @@ fun CustomerListScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header
             TallyHeader(
                 khataName = khataName,
                 businessName = businessName,
@@ -121,26 +113,26 @@ fun CustomerListScreen(
                     placeholder = {
                         Text(
                             if (isBangla) "নাম, মোবাইল বা প্রতিষ্ঠান খুঁজুন..." else "Search customer...",
-                            fontSize = 13.sp,
-                            color = Color(0xFF94A3B8)
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.mutedText
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "Search", tint = Color(0xFF94A3B8))
+                        Icon(Icons.Default.Search, contentDescription = "Search", tint = colors.mutedText)
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color(0xFF94A3B8))
+                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = colors.mutedText)
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = SleekTeal,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                     ),
                     modifier = Modifier
@@ -150,22 +142,21 @@ fun CustomerListScreen(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                // Sort Dropdown Button
                 Box {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                             .clickable { sortMenuExpanded = true }
                             .testTag("customer_sort_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Sort,
+                            imageVector = Icons.AutoMirrored.Filled.Sort,
                             contentDescription = "Sort",
-                            tint = SleekTeal,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -174,7 +165,7 @@ fun CustomerListScreen(
                         expanded = sortMenuExpanded,
                         onDismissRequest = { sortMenuExpanded = false }
                     ) {
-                        CustomerSort.values().forEach { sort ->
+                        CustomerSort.entries.forEach { sort ->
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -202,18 +193,20 @@ fun CustomerListScreen(
                 items(CustomerFilter.entries, key = { it.name }) { filter ->
                     val isSelected = filter == currentFilter
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSelected) SleekTeal else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                         border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onFilterChange(filter) }
                             .testTag("filter_chip_${filter.name}")
                     ) {
                         Text(
                             text = if (isBangla) filter.banglaLabel else filter.englishLabel,
-                            fontSize = 12.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
@@ -222,38 +215,54 @@ fun CustomerListScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Customer List
             if (customers.isEmpty()) {
                 EmptyStateView(
                     title = if (isBangla) "কোনো কাস্টমার পাওয়া যায়নি" else "No customers found",
                     subtitle = if (isBangla) "নতুন কাস্টমার যোগ করতে নিচের বাটনে ট্যাপ করুন" else "Tap below to add a new customer",
                     buttonText = if (isBangla) "+ কাস্টমার যোগ করুন" else "+ Add Customer",
-                    onButtonClick = onAddCustomerClick
+                    onButtonClick = onAddCustomerClick,
+                    icon = Icons.Outlined.PeopleOutline
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 16.dp)
                 ) {
-                    items(customers, key = { it.id }) { customer ->
-                        CustomerListItemCard(
-                            customer = customer,
-                            privacyMode = privacyMode,
-                            isBangla = isBangla,
-                            onClick = { onCustomerClick(customer) }
-                        )
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                customers.forEachIndexed { index, customer ->
+                                    CustomerListItemRow(
+                                        customer = customer,
+                                        privacyMode = privacyMode,
+                                        isBangla = isBangla,
+                                        onClick = { onCustomerClick(customer) }
+                                    )
+                                    if (index < customers.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            thickness = 1.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     item {
-                        Spacer(modifier = Modifier.height(80.dp))
+                        Spacer(modifier = Modifier.height(84.dp))
                     }
                 }
             }
         }
 
-        // FAB to add Customer
         FloatingActionButton(
             onClick = onAddCustomerClick,
             shape = RoundedCornerShape(16.dp),
@@ -261,8 +270,8 @@ fun CustomerListScreen(
                 .align(Alignment.BottomEnd)
                 .padding(20.dp)
                 .testTag("add_customer_fab"),
-            containerColor = SleekTeal,
-            contentColor = Color.White
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
             Icon(Icons.Default.Add, contentDescription = "Add Customer")
         }
@@ -270,134 +279,125 @@ fun CustomerListScreen(
 }
 
 @Composable
-fun CustomerListItemCard(
+fun CustomerListItemRow(
     customer: CustomerEntity,
     privacyMode: Boolean,
     isBangla: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = TallyTheme.colors
     val isDue = customer.currentBalance > 0
     val isAdvance = customer.currentBalance < 0
 
     val statusColor = when {
-        isDue -> Color(0xFF00796B)
-        isAdvance -> Color(0xFFC62828)
-        else -> Color(0xFF64748B)
+        isDue -> colors.credit
+        isAdvance -> colors.payment
+        else -> colors.settled
     }
 
     val badgeBg = when {
-        isDue -> Color(0xFFE0F2F1)
-        isAdvance -> Color(0xFFFFEBEE)
-        else -> Color(0xFFF1F5F9)
+        isDue -> colors.creditContainer
+        isAdvance -> colors.paymentContainer
+        else -> colors.settledContainer
     }
 
-    val avatarBg = when {
-        isDue -> SleekTeal.copy(alpha = 0.12f)
-        isAdvance -> PaymentRed.copy(alpha = 0.12f)
-        else -> Color(0xFFF1F5F9)
-    }
-
-    val avatarTextColor = when {
-        isDue -> SleekTeal
-        isAdvance -> PaymentRed
-        else -> Color(0xFF64748B)
+    val badgeTextColor = when {
+        isDue -> colors.onCreditContainer
+        isAdvance -> colors.onPaymentContainer
+        else -> colors.settled
     }
 
     val statusLabel = when {
-        isDue -> if (isBangla) "পাওনা" else "DUE"
-        isAdvance -> if (isBangla) "দেনা" else "ADVANCE"
-        else -> if (isBangla) "পরিশোধিত" else "SETTLED"
+        isDue -> if (isBangla) "পাওনা" else "Due"
+        isAdvance -> if (isBangla) "দেনা" else "Advance"
+        else -> if (isBangla) "পরিশোধিত" else "Settled"
     }
 
-    Card(
+    val formattedBalance = if (privacyMode) {
+        "••••••"
+    } else {
+        "${if (isAdvance) "−" else ""}${BanglaUtils.formatTaka(abs(customer.currentBalance), isBangla = isBangla, showSymbol = true)}"
+    }
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag("customer_card_${customer.id}"),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.weight(1f)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
             ) {
-                // Avatar Circle
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(avatarBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = customer.name.take(1).uppercase(),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = avatarTextColor
-                    )
+                Text(
+                    text = customer.name.take(1).uppercase(),
+                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                    color = statusColor
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column {
+                Text(
+                    text = customer.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val secondaryText = when {
+                    customer.businessName.isNotEmpty() -> customer.businessName
+                    customer.phone.isNotEmpty() -> customer.phone
+                    else -> ""
                 }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column {
+                if (secondaryText.isNotEmpty()) {
                     Text(
-                        text = customer.name,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = secondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (customer.businessName.isNotEmpty()) MaterialTheme.colorScheme.primary else colors.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    if (customer.businessName.isNotEmpty()) {
-                        Text(
-                            text = customer.businessName,
-                            fontSize = 11.sp,
-                            color = SleekTeal,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    } else if (customer.phone.isNotEmpty()) {
-                        Text(
-                            text = customer.phone,
-                            fontSize = 11.sp,
-                            color = Color(0xFF94A3B8)
-                        )
-                    }
                 }
             }
+        }
 
-            // Right side balance
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${if (customer.currentBalance >= 0) "" else "- "}${BanglaUtils.formatTaka(kotlin.math.abs(customer.currentBalance), isBangla = isBangla, showSymbol = true)}",
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = formattedBalance,
+                style = MaterialTheme.typography.titleSmall.copy(
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    color = statusColor
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = TABULAR_NUMS
+                ),
+                color = statusColor,
+                maxLines = 1
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = badgeBg
+            ) {
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = badgeTextColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = badgeBg
-                ) {
-                    Text(
-                        text = statusLabel,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
             }
         }
     }

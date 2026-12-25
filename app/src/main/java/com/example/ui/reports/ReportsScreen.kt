@@ -1,5 +1,9 @@
 package com.example.ui.reports
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,16 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -61,11 +63,11 @@ import com.example.domain.pdf.ReceiptPdfGenerator
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
+import com.example.ui.common.LedgerSectionHeader
 import com.example.ui.common.TallyHeader
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.CreditGreenContainer
-import com.example.ui.theme.PaymentRed
-import com.example.ui.theme.PaymentRedContainer
+import com.example.ui.common.TransactionRow
+import com.example.ui.theme.TABULAR_NUMS
+import com.example.ui.theme.TallyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,12 +96,12 @@ fun ReportsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
     var selectedAnalyticsIndex by remember { mutableStateOf<Int?>(null) }
 
     val customerMap = remember(customers) { customers.associateBy { it.id } }
 
-    // Filter transactions and compute metrics based on period (cached with remember)
     val periodMetrics = remember(allTransactions, selectedPeriod) {
         val startTimestamp = when (selectedPeriod) {
             ReportPeriod.TODAY -> Calendar.getInstance().apply {
@@ -156,7 +158,6 @@ fun ReportsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Header
         TallyHeader(
             khataName = khataName,
             businessName = businessName,
@@ -176,7 +177,6 @@ fun ReportsScreen(
             item {
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Time Range Selector Chips
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -185,8 +185,10 @@ fun ReportsScreen(
                         val isSelected = period == selectedPeriod
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                            border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     selectedPeriod = period
                                     selectedAnalyticsIndex = null
@@ -195,10 +197,11 @@ fun ReportsScreen(
                         ) {
                             Text(
                                 text = if (isBangla) period.banglaLabel else period.englishLabel,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                ),
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -210,14 +213,14 @@ fun ReportsScreen(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = if (isBangla) "নির্বাচিত সময়ের আর্থিক রিপোর্ট" else "Financial Summary",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = if (isBangla) "আর্থিক সারসংক্ষেপ" else "Financial Summary",
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
@@ -227,12 +230,11 @@ fun ReportsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            // Total Credit
                             Column {
                                 Text(
-                                    text = if (isBangla) "মোট পাওনা (Credit)" else "Total Credit",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isBangla) "মোট পাওনা" else "Total Credit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.mutedText
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 AmountText(
@@ -240,16 +242,15 @@ fun ReportsScreen(
                                     isPrivacyMode = privacyMode,
                                     isBangla = isBangla,
                                     fontSize = 18,
-                                    color = CreditGreen
+                                    color = colors.credit
                                 )
                             }
 
-                            // Total Payment
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = if (isBangla) "মোট জমা (Payment)" else "Total Payment",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isBangla) "মোট জমা" else "Total Payment",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.mutedText
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 AmountText(
@@ -257,48 +258,46 @@ fun ReportsScreen(
                                     isPrivacyMode = privacyMode,
                                     isBangla = isBangla,
                                     fontSize = 18,
-                                    color = PaymentRed
+                                    color = colors.payment
                                 )
                             }
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Net Balance & Count
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .padding(10.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
                                 Text(
-                                    text = if (isBangla) "নিট বাকি (পাওনা − জমা)" else "Net Balance",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isBangla) "নিট বাকি" else "Net Balance",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.mutedText
                                 )
                                 AmountText(
                                     amount = netBalance,
                                     isPrivacyMode = privacyMode,
                                     isBangla = isBangla,
-                                    fontSize = 15,
-                                    color = if (netBalance >= 0) CreditGreen else PaymentRed
+                                    fontSize = 16,
+                                    color = if (netBalance > 0) colors.credit else if (netBalance < 0) colors.payment else colors.settled
                                 )
                             }
 
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = if (isBangla) "মোট লেনদেন" else "Transactions",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.mutedText
                                 )
                                 Text(
                                     text = if (isBangla) "${BanglaUtils.toBanglaDigits(filteredTxns.size.toLong())} টি" else "${filteredTxns.size} Txns",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = TABULAR_NUMS),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -318,46 +317,30 @@ fun ReportsScreen(
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("reports_analytics_card")
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reports_analytics_card")
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Default.BarChart,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (isBangla) "লেনদেন বিশ্লেষণ গ্রাফ" else "Analytics Graph",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                        LedgerSectionHeader(
+                            title = if (isBangla) "লেনদেন বিশ্লেষণ" else "Analytics",
+                            trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(colors.credit))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(text = if (isBangla) "পাওনা" else "Credit", style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(colors.payment))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(text = if (isBangla) "জমা" else "Payment", style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
+                                }
                             }
+                        )
 
-                            // Legend
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CreditGreen))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = if (isBangla) "পাওনা" else "Credit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PaymentRed))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(text = if (isBangla) "জমা" else "Payment", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Credit vs Payment Ratio bar if there is money flow
                         val totalFlow = periodCredit + periodPayment
                         if (totalFlow > 0L) {
                             val creditPercent = ((periodCredit.toDouble() / totalFlow) * 100).toInt()
@@ -376,7 +359,7 @@ fun ReportsScreen(
                                             modifier = Modifier
                                                 .weight(creditPercent.toFloat())
                                                 .fillMaxSize()
-                                                .background(CreditGreen)
+                                                .background(colors.credit)
                                         )
                                     }
                                     if (paymentPercent > 0) {
@@ -384,30 +367,34 @@ fun ReportsScreen(
                                             modifier = Modifier
                                                 .weight(paymentPercent.toFloat())
                                                 .fillMaxSize()
-                                                .background(PaymentRed)
+                                                .background(colors.payment)
                                         )
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(5.dp))
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = (if (isBangla) "পাওনা: " else "Credit: ") +
-                                                (if (isBangla) BanglaUtils.toBanglaDigits(creditPercent.toLong()) else creditPercent.toString()) + "%",
-                                        fontSize = 10.sp,
-                                        color = CreditGreen,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = (if (isBangla) "পাওনা " else "Credit ") +
+                                            (if (isBangla) BanglaUtils.toBanglaDigits(creditPercent.toLong()) else creditPercent.toString()) + "%",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = TABULAR_NUMS
+                                        ),
+                                        color = colors.credit
                                     )
                                     Text(
-                                        text = (if (isBangla) "জমা: " else "Payment: ") +
-                                                (if (isBangla) BanglaUtils.toBanglaDigits(paymentPercent.toLong()) else paymentPercent.toString()) + "%",
-                                        fontSize = 10.sp,
-                                        color = PaymentRed,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = (if (isBangla) "জমা " else "Payment ") +
+                                            (if (isBangla) BanglaUtils.toBanglaDigits(paymentPercent.toLong()) else paymentPercent.toString()) + "%",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = TABULAR_NUMS
+                                        ),
+                                        color = colors.payment
                                     )
                                 }
                             }
@@ -415,36 +402,38 @@ fun ReportsScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        // Inspection Pill
                         if (selectedData != null) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${selectedData.label}:",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = selectedData.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            text = (if (isBangla) "পাওনা: " else "Credit: ") + BanglaUtils.formatTaka(selectedData.creditAmount, isBangla),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = CreditGreen
+                                            text = if (privacyMode) "••••" else (if (isBangla) "পাওনা " else "C: ") + BanglaUtils.formatTaka(selectedData.creditAmount, isBangla),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = TABULAR_NUMS
+                                            ),
+                                            color = colors.credit
                                         )
                                         Text(
-                                            text = (if (isBangla) "জমা: " else "Payment: ") + BanglaUtils.formatTaka(selectedData.paymentAmount, isBangla),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = PaymentRed
+                                            text = if (privacyMode) "••••" else (if (isBangla) "জমা " else "P: ") + BanglaUtils.formatTaka(selectedData.paymentAmount, isBangla),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFeatureSettings = TABULAR_NUMS
+                                            ),
+                                            color = colors.payment
                                         )
                                     }
                                 }
@@ -452,91 +441,116 @@ fun ReportsScreen(
                             Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        // Bar Chart Display
                         if (maxChartVal <= 0L) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(70.dp),
+                                    .height(72.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (isBangla) "নির্বাচিত সময়ে কোনো লেনদেন বিশ্লেষণ নেই" else "No analytics data for this period",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                    text = if (isBangla) "নির্বাচিত সময়ে কোনো তথ্য নেই" else "No analytics data for this period",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.mutedText
                                 )
                             }
                         } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(95.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                periodChartData.forEachIndexed { idx, data ->
-                                    val isSelected = selectedAnalyticsIndex == idx
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent)
-                                            .clickable {
-                                                selectedAnalyticsIndex = if (isSelected) null else idx
-                                            }
-                                            .padding(vertical = 4.dp)
-                                            .testTag("report_chart_bar_$idx")
-                                    ) {
-                                        Box(
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(64.dp)
+                                        .padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(92.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Bottom
+                                ) {
+                                    periodChartData.forEachIndexed { idx, data ->
+                                        val isSelected = selectedAnalyticsIndex == idx
+                                        val creditTarget = if (data.creditAmount > 0L) {
+                                            (58f * (data.creditAmount.toFloat() / maxChartVal).coerceIn(0.12f, 1f)).dp
+                                        } else 0.dp
+                                        val paymentTarget = if (data.paymentAmount > 0L) {
+                                            (58f * (data.paymentAmount.toFloat() / maxChartVal).coerceIn(0.12f, 1f)).dp
+                                        } else 0.dp
+
+                                        val animCredit by animateDpAsState(
+                                            targetValue = creditTarget,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "rep_credit_$idx"
+                                        )
+                                        val animPayment by animateDpAsState(
+                                            targetValue = paymentTarget,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "rep_payment_$idx"
+                                        )
+
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .fillMaxWidth(),
-                                            contentAlignment = Alignment.BottomCenter
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                                .clickable {
+                                                    selectedAnalyticsIndex = if (isSelected) null else idx
+                                                }
+                                                .padding(vertical = 2.dp)
+                                                .testTag("report_chart_bar_$idx")
                                         ) {
-                                            if (data.creditAmount == 0L && data.paymentAmount == 0L) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(3.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                                                )
-                                            } else {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                                    verticalAlignment = Alignment.Bottom
-                                                ) {
-                                                    if (data.creditAmount > 0L) {
-                                                        val fraction = (data.creditAmount.toFloat() / maxChartVal).coerceIn(0.10f, 1f)
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(7.dp)
-                                                                .height((60 * fraction).dp)
-                                                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                                                                .background(CreditGreen)
-                                                        )
-                                                    }
-                                                    if (data.paymentAmount > 0L) {
-                                                        val fraction = (data.paymentAmount.toFloat() / maxChartVal).coerceIn(0.10f, 1f)
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .width(7.dp)
-                                                                .height((60 * fraction).dp)
-                                                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                                                                .background(PaymentRed)
-                                                        )
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(60.dp)
+                                                    .fillMaxWidth(),
+                                                contentAlignment = Alignment.BottomCenter
+                                            ) {
+                                                if (data.creditAmount > 0L || data.paymentAmount > 0L) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        verticalAlignment = Alignment.Bottom
+                                                    ) {
+                                                        if (data.creditAmount > 0L) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(7.dp)
+                                                                    .height(animCredit)
+                                                                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                                                    .background(colors.credit)
+                                                            )
+                                                        }
+                                                        if (data.paymentAmount > 0L) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(7.dp)
+                                                                    .height(animPayment)
+                                                                    .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
+                                                                    .background(colors.payment)
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = data.label,
-                                            fontSize = 9.sp,
-                                            fontWeight = if (data.isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (data.isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = data.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontSize = 9.sp,
+                                                    fontWeight = if (data.isToday || isSelected) FontWeight.Bold else FontWeight.Normal
+                                                ),
+                                                color = if (data.isToday) MaterialTheme.colorScheme.primary else colors.mutedText,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -544,6 +558,8 @@ fun ReportsScreen(
                     }
                 }
             }
+
+            // Export Actions Row
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -567,13 +583,14 @@ fun ReportsScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("export_csv_button"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBangla) "CSV ডাউনলোড" else "Download CSV")
+                        Text(if (isBangla) "CSV এক্সপোর্ট" else "Export CSV", maxLines = 1)
                     }
 
                     OutlinedButton(
@@ -605,80 +622,65 @@ fun ReportsScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("export_pdf_button"),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBangla) "PDF রিপোর্ট" else "PDF Report")
+                        Text(if (isBangla) "PDF রিপোর্ট" else "PDF Report", maxLines = 1)
                     }
                 }
             }
 
-            // Transactions breakdown list
             item {
-                Text(
-                    text = if (isBangla) "লেনদেনের তালিকা (${BanglaUtils.toBanglaDigits(filteredTxns.size.toLong())})" else "Transactions (${filteredTxns.size})",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                LedgerSectionHeader(
+                    title = if (isBangla) "লেনদেনের তালিকা (${BanglaUtils.toBanglaDigits(filteredTxns.size.toLong())})" else "Transactions (${filteredTxns.size})"
                 )
             }
 
             if (filteredTxns.isEmpty()) {
                 item {
-                    EmptyStateView(
-                        title = if (isBangla) "এই সময়ে কোনো লেনদেন নেই" else "No transactions in this period",
-                        subtitle = if (isBangla) "অন্য কোনো সময়সীমা নির্বাচন করুন" else "Try selecting another time range"
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        EmptyStateView(
+                            title = if (isBangla) "এই সময়ে কোনো লেনদেন নেই" else "No transactions in this period",
+                            subtitle = if (isBangla) "অন্য কোনো সময়সীমা নির্বাচন করুন" else "Try selecting another time range",
+                            icon = Icons.Outlined.BarChart
+                        )
+                    }
                 }
             } else {
-                items(filteredTxns, key = { it.id }) { txn ->
-                    val customer = customerMap[txn.customerId]
-                    val isCredit = txn.type == TransactionType.CREDIT.name
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onTransactionClick(txn) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "${BanglaUtils.formatDate(txn.date, isBangla)} ${if (txn.note.isNotEmpty()) "• ${txn.note}" else ""}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            Column(horizontalAlignment = Alignment.End) {
-                                AmountText(
-                                    amount = txn.amount,
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            filteredTxns.forEachIndexed { index, txn ->
+                                val customer = customerMap[txn.customerId]
+                                TransactionRow(
+                                    transaction = txn,
+                                    customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer",
                                     isPrivacyMode = privacyMode,
                                     isBangla = isBangla,
-                                    fontSize = 15,
-                                    color = if (isCredit) CreditGreen else PaymentRed
+                                    onClick = { onTransactionClick(txn) },
+                                    asCard = false
                                 )
-                                Text(
-                                    text = if (isCredit) (if (isBangla) "পাওনা" else "Credit") else (if (isBangla) "জমা" else "Payment"),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isCredit) CreditGreen else PaymentRed
-                                )
+                                if (index < filteredTxns.lastIndex) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        thickness = 1.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -692,7 +694,6 @@ fun ReportsScreen(
     }
 }
 
-// Single-pass O(N) chart bar aggregation reusing one Calendar instance
 private fun generatePeriodChartData(
     period: ReportPeriod,
     transactions: List<TransactionEntity>,

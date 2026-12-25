@@ -2,7 +2,10 @@ package com.example.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,22 +22,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Dataset
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -63,10 +64,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.data.preferences.PinVerificationResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
 import com.example.ui.common.TallyHeader
+import com.example.ui.theme.TallyTheme
 
 @Composable
 fun SettingsScreen(
@@ -127,11 +132,13 @@ fun SettingsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { showProfileDialog = true }
                         .testTag("settings_profile_card"),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -140,42 +147,40 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(CircleShape)
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Business, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Outlined.Business, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
                                 Text(
                                     text = businessName,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = "${if (ownerName.isNotEmpty()) "$ownerName • " else ""}$phone",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TallyTheme.colors.mutedText
                                 )
                             }
                         }
 
-                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray)
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TallyTheme.colors.mutedText)
                     }
                 }
             }
 
-            // General Settings Group
             item {
                 Text(
-                    text = if (isBangla) "সাধারণ সেটিংস" else "General Settings",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = if (isBangla) "সাধারণ" else "General",
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -183,22 +188,22 @@ fun SettingsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column {
-                        // Language
                         SettingsItemRow(
-                            icon = Icons.Default.Language,
-                            title = if (isBangla) "ভাষা (Language)" else "Language",
+                            icon = Icons.Outlined.Language,
+                            title = if (isBangla) "ভাষা" else "Language",
                             subtitle = if (isBangla) "বাংলা" else "English",
                             onClick = onToggleLanguage
                         )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-                        // Theme Mode
                         SettingsItemRow(
-                            icon = Icons.Default.DarkMode,
+                            icon = Icons.Outlined.DarkMode,
                             title = if (isBangla) "থিম মোড" else "Theme Mode",
                             subtitle = if (isBangla) themeMode.banglaLabel else themeMode.englishLabel,
                             onClick = {
@@ -210,28 +215,28 @@ fun SettingsScreen(
                                 onSetThemeMode(nextTheme)
                             }
                         )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-                        // Privacy Mode Switch
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (isBangla) "গোপনীয়তা মোড (ব্যালেন্স লুকান)" else "Privacy Mode",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
+                                        text = if (isBangla) "গোপনীয়তা মোড" else "Privacy Mode",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = if (isBangla) "টাকার অংক •••••• দিয়ে ঢাকুন" else "Mask balances in public",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = if (isBangla) "ব্যালেন্স •••••• দিয়ে আড়াল করুন" else "Mask balances on screen",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TallyTheme.colors.mutedText
                                     )
                                 }
                             }
@@ -241,28 +246,28 @@ fun SettingsScreen(
                                 modifier = Modifier.testTag("privacy_mode_switch")
                             )
                         }
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
-                        // PIN Lock Switch
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = if (isBangla) "অ্যাপ সিকিউরিটি পিন লক" else "App PIN Lock",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
+                                        text = if (isBangla) "পিন লক" else "App PIN Lock",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = if (pinLockEnabled) (if (isBangla) "সক্রিয় (৪ ডিজিট)" else "Enabled") else (if (isBangla) "নিষ্ক্রিয়" else "Disabled"),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = if (pinLockEnabled) (if (isBangla) "সক্রিয়" else "Enabled") else (if (isBangla) "নিষ্ক্রিয়" else "Disabled"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TallyTheme.colors.mutedText
                                     )
                                 }
                             }
@@ -282,12 +287,10 @@ fun SettingsScreen(
                 }
             }
 
-            // Data & Tools Group
             item {
                 Text(
-                    text = if (isBangla) "ডেটা ও ব্যাকআপ টুলস" else "Data & Backup",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = if (isBangla) "ডেটা ও ব্যাকআপ" else "Data & Backup",
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -295,30 +298,33 @@ fun SettingsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Column {
                         SettingsItemRow(
-                            icon = Icons.Default.Backup,
-                            title = if (isBangla) "ব্যাকআপ ও রিস্টোর কেন্দ্র" else "Backup & Restore",
-                            subtitle = if (isBangla) "অফলাইন ফাইল ও রিস্টোর" else "Manage offline snapshots",
+                            icon = Icons.Outlined.Backup,
+                            title = if (isBangla) "ব্যাকআপ ও রিস্টোর" else "Backup & Restore",
+                            subtitle = if (isBangla) "অফলাইন ফাইল সংরক্ষণ ও পুনরুদ্ধার" else "Manage offline snapshots",
                             onClick = onNavigateToBackup,
                             testTag = "btn_nav_backup"
                         )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                         SettingsItemRow(
-                            icon = Icons.Default.Delete,
-                            title = if (isBangla) "রিসাইকেল বিন (মুছে ফেলা ডেটা)" else "Recycle Bin (Trash)",
+                            icon = Icons.Outlined.Delete,
+                            title = if (isBangla) "রিসাইকেল বিন" else "Recycle Bin",
                             subtitle = if (isBangla) "মুছে ফেলা কাস্টমার ও লেনদেন পুনরুদ্ধার" else "Restore deleted items",
                             onClick = onNavigateToTrash,
                             testTag = "btn_nav_trash"
                         )
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
 
                         SettingsItemRow(
-                            icon = Icons.Default.History,
-                            title = if (isBangla) "অডিট ও অ্যাক্টিভিটি লগ" else "Audit Activity Logs",
+                            icon = Icons.Outlined.History,
+                            title = if (isBangla) "অ্যাক্টিভিটি লগ" else "Audit Logs",
                             subtitle = if (isBangla) "লেনদেন ও পরিবর্তনের ইতিহাস" else "Track app operations",
                             onClick = onNavigateToAuditLogs
                         )
@@ -326,12 +332,10 @@ fun SettingsScreen(
                 }
             }
 
-            // App Info Section
             item {
                 Text(
-                    text = if (isBangla) "অ্যাপ তথ্য" else "App Info",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = if (isBangla) "সম্পর্কে" else "About",
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
@@ -339,14 +343,15 @@ fun SettingsScreen(
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     SettingsItemRow(
-                        icon = Icons.Default.Info,
+                        icon = Icons.Outlined.Info,
                         title = if (isBangla) "টালি খাতা প্রো সম্পর্কে" else "About Tally Khata Pro",
-                        subtitle = "Version 1.0.0 • ambia.inbox@gmail.com",
+                        subtitle = if (isBangla) "অফলাইন হিসাবরক্ষক" else "Offline Ledger",
                         onClick = { showAboutDialog = true }
                     )
                 }
@@ -558,57 +563,86 @@ fun SettingsScreen(
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
-            title = { Text("Tally Khata Pro — টালি খাতা") },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_app_logo),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = if (isBangla) "টালি খাতা প্রো" else "Tally Khata Pro",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "সংস্করণ: 1.0.0 (Production Ready)", fontWeight = FontWeight.SemiBold)
-                    Text(text = "• ১০০% অফলাইন ও ব্যক্তিগত ডেটা সুরক্ষা")
-                    Text(text = "• কোনো বহিরাগত সার্ভার সংযোগের প্রয়োজন নেই")
-                    Text(text = "• আধুনিক জেটপ্যাক কম্পোজ ও রুম ডাটাবেজ দ্বারা নির্মিত")
-                    Text(text = "• সম্পূর্ণ বাংলাদেশি ব্যবসায়ের জন্য অপ্টিমাইজড")
+                    Text(
+                        text = if (isBangla) "আপনার ব্যবসার সব হিসাব, কাস্টমার ও রসিদ সম্পূর্ণ অফলাইনে আপনার ফোনেই নিরাপদে সংরক্ষিত থাকে।" else "All your ledgers, customers, and receipts are stored safely offline on your device.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable {
                                 try {
-                                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:ambia.inbox@gmail.com")
-                                        putExtra(Intent.EXTRA_SUBJECT, "Tally Khata Pro Feedback / Support")
-                                    }
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/tufaful/Tally-Khata-Pro")
+                                    )
                                     context.startActivity(intent)
                                 } catch (_: Exception) {}
-                            },
+                            }
+                            .testTag("about_github_link"),
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Email,
-                                contentDescription = "Email",
+                                imageVector = Icons.Outlined.Code,
+                                contentDescription = if (isBangla) "গিটহাব লিংক" else "GitHub repository",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isBangla) "ডেভলপার ইমেইল:" else "Developer Email:",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (isBangla) "নির্মাতা" else "Developed by",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TallyTheme.colors.mutedText
                                 )
                                 Text(
-                                    text = "ambia.inbox@gmail.com",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "Tufaful Ambia",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "github.com/tufaful/Tally-Khata-Pro",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDescription = null,
+                                tint = TallyTheme.colors.mutedText,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -647,25 +681,24 @@ fun SettingsItemRow(
                 modifier = Modifier.size(22.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TallyTheme.colors.mutedText
+            )
+        }
         }
 
         Icon(
             imageVector = Icons.Default.ChevronRight,
             contentDescription = null,
-            tint = Color.Gray,
+            tint = TallyTheme.colors.mutedText,
             modifier = Modifier.size(20.dp)
         )
     }

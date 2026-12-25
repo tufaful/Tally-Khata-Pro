@@ -1,5 +1,6 @@
 package com.example.ui.backup
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Backup
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +62,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.AutoBackupSchedule
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.EmptyStateView
+import com.example.ui.theme.TallyTheme
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -128,19 +130,18 @@ fun BackupScreen(
                                 .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Backup, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Outlined.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = if (isBangla) "নিরাপদ অফলাইন ব্যাকআপ" else "Safe Offline Backup",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (isBangla) "আপনার সমস্ত খাতা, কাস্টমার এবং লেনদেনের পূর্ণাঙ্গ কপি ডিভাইসের 'Documents/TallyKhata' ফোল্ডারে সংরক্ষিত থাকবে। অ্যাপ আনইনস্টল করলেও ব্যাকআপ সুরক্ষিত থাকবে।" else "Store a full snapshot of your ledgers and transactions safely in 'Documents/TallyKhata'. Backups persist even after app uninstall.",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
@@ -150,11 +151,11 @@ fun BackupScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.testTag("create_backup_button")
                         ) {
-                            Icon(Icons.Default.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.CloudDone, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = if (isBangla) "এখনই ব্যাকআপ নিন" else "Create Backup Now",
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
                     }
@@ -164,9 +165,10 @@ fun BackupScreen(
             // Auto Backup Schedule Selector
             item {
                 Card(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -218,16 +220,18 @@ fun BackupScreen(
                 item {
                     EmptyStateView(
                         title = if (isBangla) "কোনো ব্যাকআপ ফাইল নেই" else "No backup files yet",
-                        subtitle = if (isBangla) "উপরে 'এখনই ব্যাকআপ নিন' বাটনে ট্যাপ করে ব্যাকআপ তৈরি করুন" else "Tap 'Create Backup Now' above to generate a backup"
+                        subtitle = if (isBangla) "উপরে 'এখনই ব্যাকআপ নিন' বাটনে ট্যাপ করে ব্যাকআপ তৈরি করুন" else "Tap 'Create Backup Now' above to generate a backup",
+                        icon = Icons.Outlined.Backup
                     )
                 }
             } else {
                 items(backups, key = { it.id }) { record ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -239,25 +243,23 @@ fun BackupScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = record.fileName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = "তারিখ: ${BanglaUtils.formatDateTime(record.createdAt, isBangla)} • সাইজ: ${record.sizeBytes / 1024} KB",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TallyTheme.colors.mutedText
                                 )
                                 Text(
                                     text = "${record.customerCount} কাস্টমার • ${record.transactionCount} লেনদেন",
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                // Restore Button
                                 OutlinedButton(
                                     onClick = {
                                         val file = File(record.filePath)
@@ -266,19 +268,16 @@ fun BackupScreen(
                                             previewBackupInfo = preview
                                         }
                                     },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.testTag("restore_btn_${record.id}")
                                 ) {
-                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Outlined.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(if (isBangla) "রিস্টোর" else "Restore", fontSize = 11.sp)
                                 }
 
-                                IconButton(
-                                    onClick = { backupToDelete = record },
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
+                                IconButton(onClick = { backupToDelete = record }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = TallyTheme.colors.mutedText, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -347,7 +346,7 @@ fun BackupScreen(
                         else
                             "Choose Full Restore (replace current data) or Merge Restore (combine with current data).",
                         fontSize = 12.sp,
-                        color = Color.Gray
+                        color = TallyTheme.colors.mutedText
                     )
                 }
             },

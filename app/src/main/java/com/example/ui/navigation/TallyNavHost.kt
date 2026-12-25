@@ -2,9 +2,8 @@ package com.example.ui.navigation
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,9 +14,15 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -74,6 +79,7 @@ import com.example.ui.reports.ReportsScreen
 import com.example.ui.security.PinLockScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.SleekTeal
+import com.example.ui.theme.TallyTheme
 import com.example.ui.transaction.AddTransactionDialog
 import com.example.ui.transaction.EditTransactionDialog
 import com.example.ui.transaction.TransactionOptionsDialog
@@ -81,18 +87,24 @@ import com.example.ui.trash.TrashScreen
 import com.example.ui.voice.VoiceEntryDialog
 import kotlinx.coroutines.launch
 
-sealed class Screen(val route: String, val banglaTitle: String, val englishTitle: String, val icon: ImageVector) {
-    object Home : Screen("home", "হোম", "Home", Icons.Default.Home)
-    object Customers : Screen("customers", "কাস্টমার", "Customers", Icons.Default.People)
-    object Reports : Screen("reports", "রিপোর্ট", "Reports", Icons.Default.Assessment)
-    object Reminders : Screen("reminders", "তাগাদা", "Reminders", Icons.Default.Alarm)
-    object Settings : Screen("settings", "সেটিংস", "Settings", Icons.Default.Settings)
-    object CustomerDetail : Screen("customer_detail/{customerId}", "বিবরণ", "Detail", Icons.Default.People) {
+sealed class Screen(
+    val route: String,
+    val banglaTitle: String,
+    val englishTitle: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector = selectedIcon
+) {
+    object Home : Screen("home", "হোম", "Home", Icons.Filled.Home, Icons.Outlined.Home)
+    object Customers : Screen("customers", "কাস্টমার", "Customers", Icons.Filled.People, Icons.Outlined.People)
+    object Reports : Screen("reports", "রিপোর্ট", "Reports", Icons.Filled.Assessment, Icons.Outlined.Assessment)
+    object Reminders : Screen("reminders", "তাগাদা", "Reminders", Icons.Filled.Alarm, Icons.Outlined.Alarm)
+    object Settings : Screen("settings", "সেটিংস", "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+    object CustomerDetail : Screen("customer_detail/{customerId}", "বিবরণ", "Detail", Icons.Filled.People, Icons.Outlined.People) {
         fun createRoute(customerId: Long) = "customer_detail/$customerId"
     }
-    object Backup : Screen("backup", "ব্যাকআপ", "Backup", Icons.Default.Settings)
-    object Trash : Screen("trash", "রিসাইকেল বিন", "Trash", Icons.Default.Settings)
-    object Audit : Screen("audit", "অডিট লগ", "Audit", Icons.Default.Settings)
+    object Backup : Screen("backup", "ব্যাকআপ", "Backup", Icons.Filled.Settings, Icons.Outlined.Settings)
+    object Trash : Screen("trash", "রিসাইকেল বিন", "Trash", Icons.Filled.Settings, Icons.Outlined.Settings)
+    object Audit : Screen("audit", "অডিট লগ", "Audit", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 val bottomNavScreens = listOf(
@@ -172,8 +184,8 @@ fun TallyApp(
                         viewModel.restoreFromAutoDetectedBackup(preview.file) {
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    if (isBangla) "✅ পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
-                                    else "✅ Previous backup successfully restored"
+                                    if (isBangla) "পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
+                                    else "Previous backup restored successfully"
                                 )
                             }
                         }
@@ -234,73 +246,79 @@ fun TallyApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (isBottomBarVisible) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant))
-                ) {
-                    bottomNavScreens.forEach { screen ->
-                        val selected = currentRoute == screen.route
-                        NavigationBarItem(
-                            icon = {
-                                if (screen == Screen.Reminders && pendingReminders.isNotEmpty()) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = SleekTeal,
-                                                contentColor = Color.White
-                                            ) {
-                                                Text(
-                                                    if (isBangla) BanglaUtils.toBanglaDigits(pendingReminders.size.toLong())
-                                                    else pendingReminders.size.toString(),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                Column {
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        bottomNavScreens.forEach { screen ->
+                            val selected = currentRoute == screen.route
+                            val navIcon = if (selected) screen.selectedIcon else screen.unselectedIcon
+                            NavigationBarItem(
+                                icon = {
+                                    if (screen == Screen.Reminders && pendingReminders.isNotEmpty()) {
+                                        BadgedBox(
+                                            badge = {
+                                                Badge(
+                                                    containerColor = MaterialTheme.colorScheme.primary,
+                                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                                ) {
+                                                    Text(
+                                                        if (isBangla) BanglaUtils.toBanglaDigits(pendingReminders.size.toLong())
+                                                        else pendingReminders.size.toString(),
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        ) {
+                                            Icon(navIcon, contentDescription = screen.englishTitle)
+                                        }
+                                    } else {
+                                        Icon(navIcon, contentDescription = screen.englishTitle)
+                                    }
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isBangla) screen.banglaTitle else screen.englishTitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        maxLines = 1
+                                    )
+                                },
+                                selected = selected,
+                                onClick = {
+                                    if (screen == Screen.Home) {
+                                        if (currentRoute != Screen.Home.route) {
+                                            navController.navigate(Screen.Home.route) {
+                                                popUpTo(Screen.Home.route) {
+                                                    inclusive = false
+                                                }
+                                                launchSingleTop = true
                                             }
                                         }
-                                    ) {
-                                        Icon(screen.icon, contentDescription = screen.englishTitle)
-                                    }
-                                } else {
-                                    Icon(screen.icon, contentDescription = screen.englishTitle)
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = if (isBangla) screen.banglaTitle else screen.englishTitle,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            selected = selected,
-                            onClick = {
-                                if (screen == Screen.Home) {
-                                    if (currentRoute != Screen.Home.route) {
-                                        navController.navigate(Screen.Home.route) {
+                                    } else if (currentRoute != screen.route) {
+                                        navController.navigate(screen.route) {
                                             popUpTo(Screen.Home.route) {
                                                 inclusive = false
                                             }
                                             launchSingleTop = true
                                         }
                                     }
-                                } else if (currentRoute != screen.route) {
-                                    navController.navigate(screen.route) {
-                                        popUpTo(Screen.Home.route) {
-                                            inclusive = false
-                                        }
-                                        launchSingleTop = true
-                                    }
-                                }
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = SleekTeal,
-                                selectedTextColor = SleekTeal,
-                                indicatorColor = SleekTeal.copy(alpha = 0.12f),
-                                unselectedIconColor = Color(0xFF94A3B8),
-                                unselectedTextColor = Color(0xFF94A3B8)
-                            ),
-                            modifier = Modifier.testTag("nav_${screen.route}")
-                        )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    unselectedIconColor = TallyTheme.colors.mutedText,
+                                    unselectedTextColor = TallyTheme.colors.mutedText
+                                ),
+                                modifier = Modifier.testTag("nav_${screen.route}")
+                            )
+                        }
                     }
                 }
             }
@@ -501,8 +519,8 @@ fun TallyApp(
                         viewModel.createBackup {
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    if (isBangla) "✅ নতুন ব্যাকআপ 'Documents/TallyKhata' তে সংরক্ষিত হয়েছে"
-                                    else "✅ New backup saved in 'Documents/TallyKhata'"
+                                    if (isBangla) "নতুন ব্যাকআপ 'Documents/TallyKhata' তে সংরক্ষিত হয়েছে"
+                                    else "New backup saved in 'Documents/TallyKhata'"
                                 )
                             }
                         }
@@ -511,8 +529,8 @@ fun TallyApp(
                         viewModel.restoreBackup(file, merge) {
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    if (isBangla) "✅ ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
-                                    else "✅ Backup restored successfully"
+                                    if (isBangla) "ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
+                                    else "Backup restored successfully"
                                 )
                             }
                         }
@@ -521,8 +539,8 @@ fun TallyApp(
                         viewModel.deleteBackup(record)
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar(
-                                if (isBangla) "🗑️ ব্যাকআপ ফাইল মুছে ফেলা হয়েছে"
-                                else "🗑️ Backup file deleted"
+                                if (isBangla) "ব্যাকআপ ফাইল মুছে ফেলা হয়েছে"
+                                else "Backup file deleted"
                             )
                         }
                     },
@@ -735,7 +753,10 @@ fun TallyApp(
                     onSuccess = {
                         editingTransaction = null
                         coroutineScope.launch {
-                            snackbarHostState.showSnackbar("✅ লেনদেন সফলভাবে আপডেট হয়েছে")
+                            snackbarHostState.showSnackbar(
+                                if (isBangla) "লেনদেন সফলভাবে আপডেট হয়েছে"
+                                else "Transaction updated successfully"
+                            )
                         }
                     }
                 )
@@ -805,8 +826,8 @@ fun TallyApp(
                 viewModel.restoreFromAutoDetectedBackup(preview.file) {
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
-                            if (isBangla) "✅ পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
-                            else "✅ Previous backup successfully restored"
+                            if (isBangla) "পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
+                            else "Previous backup restored successfully"
                         )
                     }
                 }
