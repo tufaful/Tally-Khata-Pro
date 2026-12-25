@@ -48,9 +48,7 @@ import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
 import com.example.domain.utils.BanglaUtils
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.PaymentRed
-import com.example.ui.theme.SleekTeal
+import com.example.ui.theme.TallyTheme
 
 @Composable
 fun TransactionOptionsDialog(
@@ -63,13 +61,15 @@ fun TransactionOptionsDialog(
     onDeleteClick: () -> Unit
 ) {
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
     val isCredit = transaction.type == TransactionType.CREDIT.name
-    val primaryColor = if (isCredit) CreditGreen else PaymentRed
-    val badgeBg = if (isCredit) Color(0xFFE0F2F1) else Color(0xFFFFEBEE)
+    val primaryColor = if (isCredit) colors.credit else colors.payment
+    val badgeBg = if (isCredit) colors.creditContainer else colors.paymentContainer
+    val badgeTextColor = if (isCredit) colors.onCreditContainer else colors.onPaymentContainer
     val badgeText = if (isCredit) {
-        if (isBangla) "পাওনা (বাকি বিক্রি)" else "CREDIT"
+        if (isBangla) "পাওনা" else "Credit"
     } else {
-        if (isBangla) "জমা (নগদ গ্রহণ)" else "PAYMENT"
+        if (isBangla) "জমা" else "Payment"
     }
     val customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer"
 
@@ -104,7 +104,11 @@ fun TransactionOptionsDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "ID: #${transaction.id} • ${BanglaUtils.formatDate(transaction.date, isBangla = isBangla)}",
+                            text = if (isBangla) {
+                                "রসিদ: #${BanglaUtils.toBanglaDigits(transaction.id)} • ${BanglaUtils.formatDate(transaction.date, isBangla = true)}"
+                            } else {
+                                "ID: #${transaction.id} • ${BanglaUtils.formatDate(transaction.date, isBangla = false)}"
+                            },
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -113,7 +117,10 @@ fun TransactionOptionsDialog(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("btn_close_options_dialog")
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isBangla) "বন্ধ করুন" else "Close"
+                        )
                     }
                 }
 
@@ -158,7 +165,7 @@ fun TransactionOptionsDialog(
                                     text = badgeText,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = primaryColor,
+                                    color = badgeTextColor,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
@@ -204,7 +211,7 @@ fun TransactionOptionsDialog(
                         if (transaction.note.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "বিবরণ: ${transaction.note}",
+                                text = if (isBangla) "বিবরণ: ${transaction.note}" else "Note: ${transaction.note}",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -254,7 +261,7 @@ fun TransactionOptionsDialog(
 
                 OptionActionRow(
                     icon = Icons.Default.DeleteOutline,
-                    iconTint = PaymentRed,
+                    iconTint = MaterialTheme.colorScheme.error,
                     title = if (isBangla) "লেনদেন মুছে ফেলুন" else "Delete Transaction",
                     subtitle = if (isBangla) "রিসাইকেল বিনে স্থানান্তর হবে এবং ব্যালেন্স সমন্বয় হবে" else "Move to Recycle Bin and adjust customer balance",
                     testTag = "btn_transaction_option_delete",

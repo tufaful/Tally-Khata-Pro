@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,24 +26,28 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,7 +83,6 @@ import com.example.ui.reminders.RemindersScreen
 import com.example.ui.reports.ReportsScreen
 import com.example.ui.security.PinLockScreen
 import com.example.ui.settings.SettingsScreen
-import com.example.ui.theme.SleekTeal
 import com.example.ui.theme.TallyTheme
 import com.example.ui.transaction.AddTransactionDialog
 import com.example.ui.transaction.EditTransactionDialog
@@ -140,6 +144,9 @@ fun TallyApp(
     // Needed at root for bottom-bar badge and dialog selections
     val pendingReminders by viewModel.pendingReminders.collectAsStateWithLifecycle()
     val rawCustomers by viewModel.rawCustomers.collectAsStateWithLifecycle()
+    val allCustomerNamesMap by viewModel.allCustomerNamesMap.collectAsStateWithLifecycle()
+    val lastAutoBackupAt by viewModel.lastAutoBackupAt.collectAsStateWithLifecycle()
+    val pendingCustomerNavigationId by viewModel.pendingCustomerNavigationId.collectAsStateWithLifecycle()
 
     val detectedBackupForAutoRestore by viewModel.detectedBackupForAutoRestore.collectAsStateWithLifecycle()
     val isRestoringBackup by viewModel.isRestoringBackup.collectAsStateWithLifecycle()
@@ -165,35 +172,55 @@ fun TallyApp(
     val isBangla = safeLanguage == AppLanguage.BANGLA
     val currentKhataName = activeKhata?.name ?: (if (isBangla) "মূল খাতা" else "Main Ledger")
 
+    // Prevent brief flash of HomeScreen while onboarding preference loads
+    if (onboardingDone == null) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        }
+        return
+    }
+
     // Check Onboarding
     if (onboardingDone == false) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            OnboardingScreen(
-                onFinishOnboarding = { bName, oName, pNum, lang ->
-                    viewModel.finishOnboarding(bName, oName, pNum, lang)
-                }
-            )
-
-            // Auto-Detection Restore Dialog if previous backup is found upon app launch/reinstall
-            detectedBackupForAutoRestore?.let { preview ->
-                AutoRestoreBackupDialog(
-                    preview = preview,
-                    isBangla = isBangla,
-                    isRestoring = isRestoringBackup,
-                    onRestore = {
-                        viewModel.restoreFromAutoDetectedBackup(preview.file) {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (isBangla) "পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
-                                    else "Previous backup restored successfully"
-                                )
-                            }
-                        }
-                    },
-                    onSkip = {
-                        viewModel.dismissAutoRestore()
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                OnboardingScreen(
+                    onFinishOnboarding = { bName, oName, pNum, lang ->
+                        viewModel.finishOnboarding(bName, oName, pNum, lang)
                     }
                 )
+
+                // Auto-Detection Restore Dialog if previous backup is found upon app launch/reinstall
+                detectedBackupForAutoRestore?.let { preview ->
+                    AutoRestoreBackupDialog(
+                        preview = preview,
+                        isBangla = isBangla,
+                        isRestoring = isRestoringBackup,
+                        onRestore = {
+                            viewModel.restoreFromAutoDetectedBackup(preview.file) {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isBangla) "পূর্ববর্তী ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
+                                        else "Previous backup restored successfully"
+                                    )
+                                }
+                            }
+                        },
+                        onSkip = {
+                            viewModel.dismissAutoRestore()
+                        }
+                    )
+                }
             }
         }
         return
@@ -208,6 +235,26 @@ fun TallyApp(
             onSuccess = { viewModel.unlockApp() }
         )
         return
+    }
+
+    // Deep-link from reminder notification (supports switching khata automatically)
+    LaunchedEffect(pendingCustomerNavigationId) {
+        val targetId = pendingCustomerNavigationId ?: return@LaunchedEffect
+        viewModel.resolveCustomerForDeepLink(targetId) { resolved ->
+            viewModel.setPendingCustomerNavigation(null)
+            if (resolved != null) {
+                navController.navigate(Screen.CustomerDetail.createRoute(resolved.id)) {
+                    launchSingleTop = true
+                }
+            } else {
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (isBangla) "কাস্টমারটি পাওয়া যায়নি বা মুছে ফেলা হয়েছে"
+                        else "Customer not found or has been deleted"
+                    )
+                }
+            }
+        }
     }
 
     val context = LocalContext.current
@@ -273,10 +320,16 @@ fun TallyApp(
                                                 }
                                             }
                                         ) {
-                                            Icon(navIcon, contentDescription = screen.englishTitle)
+                                            Icon(
+                                                navIcon,
+                                                contentDescription = if (isBangla) screen.banglaTitle else screen.englishTitle
+                                            )
                                         }
                                     } else {
-                                        Icon(navIcon, contentDescription = screen.englishTitle)
+                                        Icon(
+                                            navIcon,
+                                            contentDescription = if (isBangla) screen.banglaTitle else screen.englishTitle
+                                        )
                                     }
                                 },
                                 label = {
@@ -327,7 +380,9 @@ fun TallyApp(
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
         ) {
             // 1. Home Dashboard
             composable(Screen.Home.route) {
@@ -413,7 +468,11 @@ fun TallyApp(
                 arguments = listOf(navArgument("customerId") { type = NavType.LongType })
             ) { backStackEntry ->
                 val customerId = backStackEntry.arguments?.getLong("customerId") ?: 0L
-                val customer = rawCustomers.find { it.id == customerId }
+                val customerFlow = remember(customerId) { viewModel.observeCustomer(customerId) }
+                val observedCustomer by customerFlow.collectAsStateWithLifecycle(
+                    initialValue = rawCustomers.find { it.id == customerId }
+                )
+                val customer = observedCustomer?.takeIf { !it.isDeleted }
                 val allTransactions by viewModel.activeKhataTransactions.collectAsStateWithLifecycle()
                 val customerTxns = remember(allTransactions, customerId) {
                     allTransactions.filter { it.customerId == customerId }
@@ -440,6 +499,18 @@ fun TallyApp(
                         onDeleteCustomer = { id -> viewModel.deleteCustomer(id) },
                         onAddReminder = { cId, time, note -> viewModel.createReminder(cId, time, note) }
                     )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                    LaunchedEffect(customerId, observedCustomer) {
+                        if (observedCustomer != null && observedCustomer?.isDeleted == true) {
+                            navController.popBackStack()
+                        }
+                    }
                 }
             }
 
@@ -476,7 +547,13 @@ fun TallyApp(
                     onTogglePrivacy = { viewModel.togglePrivacyMode() },
                     onToggleLanguage = { viewModel.toggleLanguage() },
                     onMarkCompleted = { id -> viewModel.markReminderCompleted(id) },
-                    onDeleteReminder = { reminder -> viewModel.deleteReminder(reminder) }
+                    onDeleteReminder = { reminder -> viewModel.deleteReminder(reminder) },
+                    onNavigateToCustomer = { cId ->
+                        navController.navigate(Screen.CustomerDetail.createRoute(cId)) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onAddReminder = { cId, time, note -> viewModel.createReminder(cId, time, note) }
                 )
             }
 
@@ -513,35 +590,65 @@ fun TallyApp(
                 BackupScreen(
                     backups = backupRecords,
                     autoBackupSchedule = autoBackupSchedule,
+                    lastAutoBackupAt = lastAutoBackupAt,
                     language = safeLanguage,
                     onBackClick = { navController.popBackStack() },
                     onCreateBackup = {
-                        viewModel.createBackup {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (isBangla) "নতুন ব্যাকআপ 'Documents/TallyKhata' তে সংরক্ষিত হয়েছে"
-                                    else "New backup saved in 'Documents/TallyKhata'"
-                                )
+                        viewModel.createBackup(
+                            onSuccess = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isBangla) "নতুন ব্যাকআপ 'Documents/TallyKhata' তে সংরক্ষিত হয়েছে"
+                                        else "New backup saved in 'Documents/TallyKhata'"
+                                    )
+                                }
+                            },
+                            onError = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isBangla) "ব্যাকআপ তৈরি করা যায়নি। পুনরায় চেষ্টা করুন।"
+                                        else "Could not create backup. Please try again."
+                                    )
+                                }
                             }
-                        }
+                        )
                     },
                     onRestoreBackup = { file, merge ->
-                        viewModel.restoreBackup(file, merge) {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (isBangla) "ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
-                                    else "Backup restored successfully"
-                                )
+                        viewModel.restoreBackup(
+                            file = file,
+                            merge = merge,
+                            onSuccess = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isBangla) "ব্যাকআপ সফলভাবে রিস্টোর করা হয়েছে"
+                                        else "Backup restored successfully"
+                                    )
+                                }
+                            },
+                            onError = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (isBangla) "ব্যাকআপ ফাইলটি পড়া যায়নি বা নষ্ট হয়ে গেছে"
+                                        else "Could not read backup file or it is corrupted"
+                                    )
+                                }
                             }
-                        }
+                        )
+                    },
+                    onImportBackup = { uri, onPreview, onError ->
+                        viewModel.importBackup(uri, onPreview, onError)
                     },
                     onDeleteBackup = { record ->
-                        viewModel.deleteBackup(record)
-                        coroutineScope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (isBangla) "ব্যাকআপ ফাইল মুছে ফেলা হয়েছে"
-                                else "Backup file deleted"
-                            )
+                        viewModel.deleteBackup(record) { deleted ->
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (deleted) {
+                                        if (isBangla) "ব্যাকআপ ফাইল মুছে ফেলা হয়েছে" else "Backup file deleted"
+                                    } else {
+                                        if (isBangla) "ব্যাকআপ ফাইল মোছা যায়নি" else "Could not delete backup file"
+                                    }
+                                )
+                            }
                         }
                     },
                     onSetAutoBackup = { schedule -> viewModel.setAutoBackup(schedule) },
@@ -557,6 +664,7 @@ fun TallyApp(
                 TrashScreen(
                     trashCustomers = trashCustomers,
                     trashTransactions = trashTransactions,
+                    customerNamesMap = allCustomerNamesMap,
                     language = safeLanguage,
                     onBackClick = { navController.popBackStack() },
                     onRestoreCustomer = { id -> viewModel.restoreCustomer(id) },
@@ -622,7 +730,11 @@ fun TallyApp(
                 customers = rawCustomers,
                 language = safeLanguage,
                 onDismiss = { transactionDialogState = null },
-                onSave = { custId, txnType, amount, quantity, unitPrice, discount, note, category ->
+                onAddCustomerClick = {
+                    transactionDialogState = null
+                    showAddCustomerDialog = true
+                },
+                onSave = { custId, txnType, amount, quantity, unitPrice, discount, note, category, attachmentUri, date ->
                     viewModel.createTransaction(
                         customerId = custId,
                         type = txnType,
@@ -632,9 +744,20 @@ fun TallyApp(
                         discount = discount,
                         note = note,
                         category = category,
+                        attachmentUri = attachmentUri,
+                        date = date,
                         onSuccess = { txn ->
                             transactionDialogState = null
-                            activeReceipt = viewModel.getReceiptData(txn)
+                            coroutineScope.launch {
+                                val res = snackbarHostState.showSnackbar(
+                                    message = if (isBangla) "লেনদেন সংরক্ষিত হয়েছে" else "Transaction saved",
+                                    actionLabel = if (isBangla) "রসিদ দেখুন" else "View Receipt",
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (res == SnackbarResult.ActionPerformed) {
+                                    activeReceipt = viewModel.getReceiptData(txn)
+                                }
+                            }
                         }
                     )
                 }
@@ -656,7 +779,16 @@ fun TallyApp(
                     note = note,
                     onSuccess = { txn ->
                         showVoiceDialog = false
-                        activeReceipt = viewModel.getReceiptData(txn)
+                        coroutineScope.launch {
+                            val res = snackbarHostState.showSnackbar(
+                                message = if (isBangla) "লেনদেন সংরক্ষিত হয়েছে" else "Transaction saved",
+                                actionLabel = if (isBangla) "রসিদ দেখুন" else "View Receipt",
+                                duration = SnackbarDuration.Long
+                            )
+                            if (res == SnackbarResult.ActionPerformed) {
+                                activeReceipt = viewModel.getReceiptData(txn)
+                            }
+                        }
                     }
                 )
             }
@@ -700,7 +832,7 @@ fun TallyApp(
             text = {
                 Text(
                     if (isBangla)
-                        "এই লেনদেনটি রিসাইকেল বিনে (Trash) পাঠানো হবে এবং কাস্টমারের ব্যালেন্স স্বয়ংক্রিয়ভাবে সমন্বয় হবে।"
+                        "এই লেনদেনটি রিসাইকেল বিনে পাঠানো হবে এবং কাস্টমারের ব্যালেন্স স্বয়ংক্রিয়ভাবে সমন্বয় হবে।"
                     else
                         "This transaction will be moved to Recycle Bin and the customer's balance will be recalculated."
                 )
@@ -772,7 +904,7 @@ fun TallyApp(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                     contentDescription = null,
-                    tint = SleekTeal,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp)
                 )
             },
@@ -799,7 +931,7 @@ fun TallyApp(
                         (context as? Activity)?.finish()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SleekTeal
+                        containerColor = MaterialTheme.colorScheme.primary
                     )
                 ) {
                     Text(if (isBangla) "হ্যাঁ, বের হন" else "Yes, Exit")

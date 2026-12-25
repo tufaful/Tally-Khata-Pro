@@ -47,8 +47,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
 import com.example.domain.utils.BanglaUtils
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.PaymentRed
+import com.example.ui.theme.TallyTheme
 
 @Composable
 fun AddCustomerDialog(
@@ -73,6 +72,7 @@ fun AddCustomerDialog(
     var initialBalanceType by remember { mutableStateOf(TransactionType.CREDIT) }
 
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -104,7 +104,10 @@ fun AddCustomerDialog(
                         fontWeight = FontWeight.Bold
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isBangla) "বন্ধ করুন" else "Close"
+                        )
                     }
                 }
 
@@ -192,14 +195,14 @@ fun AddCustomerDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (initialBalanceType == TransactionType.CREDIT) CreditGreen else Color.Transparent)
+                            .background(if (initialBalanceType == TransactionType.CREDIT) colors.credit else Color.Transparent)
                             .clickable { initialBalanceType = TransactionType.CREDIT }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isBangla) "পূর্বের বাকি (পাওনা)" else "Previous Due (Credit)",
-                            color = if (initialBalanceType == TransactionType.CREDIT) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (isBangla) "পূর্বের বাকি" else "Previous Due",
+                            color = if (initialBalanceType == TransactionType.CREDIT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -209,14 +212,14 @@ fun AddCustomerDialog(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (initialBalanceType == TransactionType.PAYMENT) PaymentRed else Color.Transparent)
+                            .background(if (initialBalanceType == TransactionType.PAYMENT) colors.payment else Color.Transparent)
                             .clickable { initialBalanceType = TransactionType.PAYMENT }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isBangla) "অগ্রিম জমা (দেনা)" else "Advance Paid",
-                            color = if (initialBalanceType == TransactionType.PAYMENT) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (isBangla) "অগ্রিম জমা" else "Advance Paid",
+                            color = if (initialBalanceType == TransactionType.PAYMENT) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -227,7 +230,9 @@ fun AddCustomerDialog(
 
                 OutlinedTextField(
                     value = initialBalanceInput,
-                    onValueChange = { initialBalanceInput = it },
+                    onValueChange = { raw ->
+                        initialBalanceInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                    },
                     placeholder = { Text("0") },
                     prefix = { Text("৳ ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -251,7 +256,7 @@ fun AddCustomerDialog(
                     val isValid = nameInput.isNotBlank()
                     Button(
                         onClick = {
-                            val rawBalance = BanglaUtils.toEnglishDigits(initialBalanceInput).toLongOrNull() ?: 0L
+                            val rawBalance = kotlin.math.abs(BanglaUtils.parseLongSafe(initialBalanceInput) ?: 0L)
                             val finalBalance = if (initialBalanceType == TransactionType.CREDIT) rawBalance else -rawBalance
 
                             onSave(

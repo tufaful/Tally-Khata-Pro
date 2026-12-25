@@ -34,4 +34,10 @@ interface ReminderDao {
 
     @Query("SELECT * FROM reminders")
     suspend fun getAllRemindersSync(): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE customerId = :customerId AND completed = 0")
+    suspend fun getPendingRemindersForCustomerSync(customerId: Long): List<ReminderEntity>
+
+    @Query("DELETE FROM reminders WHERE customerId = :customerId")
+    suspend fun deleteRemindersForCustomer(customerId: Long)
 }

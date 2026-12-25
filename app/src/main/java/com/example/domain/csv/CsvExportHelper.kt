@@ -21,7 +21,8 @@ object CsvExportHelper {
         context: Context,
         khataName: String,
         customersMap: Map<Long, CustomerEntity>,
-        transactions: List<TransactionEntity>
+        transactions: List<TransactionEntity>,
+        isBangla: Boolean = true
     ): File? {
         return try {
             val outputDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -37,18 +38,28 @@ object CsvExportHelper {
                 // UTF-8 BOM so Excel opens Bangla text without mojibake
                 bos.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
 
-                val header = "তারিখ,সময়,কাস্টমার,মোবাইল,লেনদেনের ধরন,পরিমাণ (৳),পূর্বের বাকি (৳),বর্তমান বাকি (৳),নোট\n"
+                val header = if (isBangla) {
+                    "তারিখ,সময়,কাস্টমার,মোবাইল,লেনদেনের ধরন,পরিমাণ (৳),পূর্বের বাকি (৳),বর্তমান বাকি (৳),নোট\n"
+                } else {
+                    "Date,Time,Customer,Phone,Type,Amount (BDT),Previous Balance (BDT),New Balance (BDT),Note\n"
+                }
                 bos.write(header.toByteArray(Charsets.UTF_8))
 
                 val sb = StringBuilder(256)
                 for (tx in transactions) {
                     val customer = customersMap[tx.customerId]
-                    val customerName = SecurityUtils.sanitizeCsvCell(customer?.name ?: "অজানা")
+                    val customerName = SecurityUtils.sanitizeCsvCell(
+                        customer?.name ?: if (isBangla) "অজানা" else "Unknown"
+                    )
                     val customerPhone = SecurityUtils.sanitizeCsvCell(customer?.phone ?: "")
                     val dateStr = SecurityUtils.sanitizeCsvCell(BanglaUtils.formatDate(tx.date, isBangla = false))
                     val timeStr = SecurityUtils.sanitizeCsvCell(BanglaUtils.formatTime(tx.date, isBangla = false))
                     val typeStr = SecurityUtils.sanitizeCsvCell(
-                        if (tx.type == TransactionType.CREDIT.name) "পাওনা (Credit)" else "জমা (Payment)"
+                        if (tx.type == TransactionType.CREDIT.name) {
+                            if (isBangla) "পাওনা" else "Credit"
+                        } else {
+                            if (isBangla) "জমা" else "Payment"
+                        }
                     )
                     val cleanNote = SecurityUtils.sanitizeCsvCell(tx.note)
 
@@ -73,10 +84,10 @@ object CsvExportHelper {
         }
     }
 
-    fun shareCsvFile(context: Context, file: File, title: String) {
-        try {
+    fun shareCsvFile(context: Context, file: File, title: String, isBangla: Boolean = true): Boolean {
+        return try {
             val reportsDir = File(context.cacheDir, "reports")
-            if (!SecurityUtils.isFileInsideDirectory(file, reportsDir)) return
+            if (!SecurityUtils.isFileInsideDirectory(file, reportsDir)) return false
 
             val uri: Uri = FileProvider.getUriForFile(
                 context,
@@ -87,13 +98,22 @@ object CsvExportHelper {
                 type = "text/csv"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, title)
-                putExtra(Intent.EXTRA_TEXT, "$title - টালি খাতা প্রো")
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    if (isBangla) "$title — টালি খাতা প্রো" else "$title — Tally Khata Pro"
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "রিপোর্ট শেয়ার করুন")
+            val chooser = Intent.createChooser(
+                intent,
+                if (isBangla) "রিপোর্ট শেয়ার করুন" else "Share Report"
+            )
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
-        } catch (_: Exception) { }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun cleanupOldCacheFiles(dir: File) {

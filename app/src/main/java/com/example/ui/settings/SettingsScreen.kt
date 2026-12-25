@@ -2,6 +2,7 @@ package com.example.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockReset
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,6 +103,7 @@ fun SettingsScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showDisablePinDialog by remember { mutableStateOf(false) }
+    var showChangePinDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -281,6 +284,21 @@ fun SettingsScreen(
                                     }
                                 },
                                 modifier = Modifier.testTag("pin_lock_switch")
+                            )
+                        }
+
+                        if (pinLockEnabled) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                            SettingsItemRow(
+                                icon = Icons.Outlined.LockReset,
+                                title = if (isBangla) "পিন পরিবর্তন করুন" else "Change PIN",
+                                subtitle = if (isBangla) "বর্তমান পিন যাচাই করে নতুন পিন দিন" else "Verify current PIN and set a new one",
+                                onClick = { showChangePinDialog = true },
+                                testTag = "btn_change_pin"
                             )
                         }
                     }
@@ -512,9 +530,9 @@ fun SettingsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (pinErrorMsg != null) {
+                    pinErrorMsg?.let { err ->
                         Text(
-                            text = pinErrorMsg!!,
+                            text = err,
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 12.sp
                         )
@@ -558,6 +576,143 @@ fun SettingsScreen(
         )
     }
 
+    // Change PIN Verification + Update Dialog
+    if (showChangePinDialog) {
+        var currentVerified by remember { mutableStateOf(false) }
+        var currentPinInput by remember { mutableStateOf("") }
+        var newPin by remember { mutableStateOf("") }
+        var confirmPin by remember { mutableStateOf("") }
+        var pinErrorMsg by remember { mutableStateOf<String?>(null) }
+        var isChecking by remember { mutableStateOf(false) }
+        val pinsMatch = newPin.length == 4 && newPin == confirmPin
+        val showMismatch = confirmPin.length == 4 && newPin != confirmPin
+
+        AlertDialog(
+            onDismissRequest = { if (!isChecking) showChangePinDialog = false },
+            title = {
+                Text(if (isBangla) "পিন পরিবর্তন করুন" else "Change PIN")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!currentVerified) {
+                        Text(
+                            if (isBangla) "প্রথমে আপনার বর্তমান ৪ ডিজিটের পিন দিন:"
+                            else "First enter your current 4-digit PIN:"
+                        )
+                        OutlinedTextField(
+                            value = currentPinInput,
+                            onValueChange = {
+                                if (it.length <= 4 && it.all { c -> c in '0'..'9' }) {
+                                    currentPinInput = it
+                                    pinErrorMsg = null
+                                }
+                            },
+                            label = { Text(if (isBangla) "বর্তমান পিন" else "Current PIN") },
+                            placeholder = { Text("••••") },
+                            singleLine = true,
+                            isError = pinErrorMsg != null,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        pinErrorMsg?.let { err ->
+                            Text(
+                                text = err,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp
+                            )
+                        }
+                    } else {
+                        Text(
+                            if (isBangla) "নতুন ৪ ডিজিটের পিন সেট করুন:"
+                            else "Enter your new 4-digit PIN:"
+                        )
+                        OutlinedTextField(
+                            value = newPin,
+                            onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) newPin = it },
+                            label = { Text(if (isBangla) "নতুন পিন" else "New PIN") },
+                            placeholder = { Text("••••") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) confirmPin = it },
+                            label = { Text(if (isBangla) "নতুন পিন নিশ্চিত করুন" else "Confirm New PIN") },
+                            placeholder = { Text("••••") },
+                            singleLine = true,
+                            isError = showMismatch,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (showMismatch) {
+                            Text(
+                                text = if (isBangla) "পিন দুটি মেলেনি" else "PINs do not match",
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!currentVerified) {
+                    Button(
+                        onClick = {
+                            if (currentPinInput.length == 4 && !isChecking) {
+                                isChecking = true
+                                onVerifyPin(currentPinInput) { result ->
+                                    isChecking = false
+                                    when (result) {
+                                        is PinVerificationResult.Success -> {
+                                            currentVerified = true
+                                            pinErrorMsg = null
+                                        }
+                                        is PinVerificationResult.Invalid -> {
+                                            pinErrorMsg = if (isBangla) "ভুল পিন কোড" else "Incorrect PIN"
+                                            currentPinInput = ""
+                                        }
+                                        is PinVerificationResult.LockedOut -> {
+                                            pinErrorMsg = if (isBangla) "অতিরিক্ত ভুল চেষ্টা! কিছুক্ষণ পর চেষ্টা করুন" else "Too many attempts. Try again later."
+                                            currentPinInput = ""
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        enabled = currentPinInput.length == 4 && !isChecking
+                    ) {
+                        Text(if (isBangla) "যাচাই করুন" else "Verify")
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (pinsMatch) {
+                                onSetPinLock(true, newPin)
+                                showChangePinDialog = false
+                                Toast.makeText(
+                                    context,
+                                    if (isBangla) "পিন সফলভাবে পরিবর্তন করা হয়েছে" else "PIN changed successfully",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        enabled = pinsMatch
+                    ) {
+                        Text(if (isBangla) "সংরক্ষণ করুন" else "Save PIN")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!isChecking) showChangePinDialog = false }) {
+                    Text(if (isBangla) "বাতিল" else "Cancel")
+                }
+            }
+        )
+    }
 
     // About Dialog
     if (showAboutDialog) {
@@ -602,7 +757,13 @@ fun SettingsScreen(
                                         Uri.parse("https://github.com/tufaful/Tally-Khata-Pro")
                                     )
                                     context.startActivity(intent)
-                                } catch (_: Exception) {}
+                                } catch (_: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "ব্রাউজার অ্যাপ পাওয়া যায়নি" else "No browser app available",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             }
                             .testTag("about_github_link"),
                         shape = RoundedCornerShape(10.dp),

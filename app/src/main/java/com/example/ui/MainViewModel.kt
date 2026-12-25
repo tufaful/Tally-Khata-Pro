@@ -13,6 +13,7 @@ import com.example.data.entities.TransactionEntity
 import com.example.data.preferences.PinVerificationResult
 import com.example.data.preferences.UserPreferences
 import com.example.data.repository.TallyRepository
+import android.net.Uri
 import com.example.domain.backup.BackupPreviewInfo
 import com.example.domain.backup.LocalBackupManager
 import com.example.domain.model.AppLanguage
@@ -24,6 +25,9 @@ import com.example.domain.model.CustomerSort
 import com.example.domain.model.DashboardSummary
 import com.example.domain.model.ReceiptData
 import com.example.domain.model.TransactionType
+import com.example.domain.scheduler.AutoBackupScheduler
+import com.example.domain.scheduler.ReminderNotificationScheduler
+import com.example.domain.storage.AttachmentStorageManager
 import com.example.domain.utils.BanglaUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
@@ -50,10 +55,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repository = TallyRepository(db)
         preferences = UserPreferences(application)
 
-        // Ensure default Khata exists, migrate any legacy plaintext PIN, and check for backups on background thread
+        // Ensure default Khata exists, migrate any legacy plaintext PIN, run due auto-backup, and check for backups on background thread
         viewModelScope.launch(Dispatchers.IO) {
             preferences.migrateLegacyPinIfNeeded()
             repository.ensureDefaultKhata()
+            val schedule = preferences.autoBackupSchedule.first()
+            if (schedule != AutoBackupSchedule.OFF) {
+                AutoBackupScheduler.scheduleAutoBackup(application, schedule)
+                AutoBackupScheduler.runAutoBackupIfDue(application, repository, preferences)
+            }
             checkAutoRestoreOnLaunch()
         }
     }
@@ -92,6 +102,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val autoBackupSchedule: StateFlow<AutoBackupSchedule> = preferences.autoBackupSchedule
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AutoBackupSchedule.OFF)
+
+    val lastAutoBackupAt: StateFlow<Long> = preferences.lastAutoBackupAt
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+
+    private val _pendingCustomerNavigationId = MutableStateFlow<Long?>(null)
+    val pendingCustomerNavigationId: StateFlow<Long?> = _pendingCustomerNavigationId.asStateFlow()
+
+    fun setPendingCustomerNavigation(customerId: Long?) {
+        _pendingCustomerNavigationId.value = customerId
+    }
+
+    fun resolveCustomerForDeepLink(customerId: Long, onResult: (CustomerEntity?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val customer = repository.getCustomerById(customerId)?.takeIf { !it.isDeleted }
+            if (customer != null && customer.khataId != activeKhataId.value) {
+                preferences.setActiveKhataId(customer.khataId)
+            }
+            withContext(Dispatchers.Main) {
+                onResult(customer)
+            }
+        }
+    }
+
+    fun observeCustomer(customerId: Long): kotlinx.coroutines.flow.Flow<CustomerEntity?> =
+        repository.getCustomerByIdFlow(customerId)
 
     val onboardingDone: StateFlow<Boolean?> get() = isOnboardingDone
 
@@ -308,6 +343,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val trashTransactions: StateFlow<List<TransactionEntity>> = repository.getTrashTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val allCustomerNamesMap: StateFlow<Map<Long, String>> = combine(
+        rawCustomers,
+        trashCustomers
+    ) { active, trashed ->
+        buildMap {
+            for (c in active) put(c.id, c.name)
+            for (c in trashed) putIfAbsent(c.id, c.name)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     // Audit Logs
     val auditLogs: StateFlow<List<AuditLogEntity>> = repository.getRecentAuditLogs(100)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -387,6 +432,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoBackup(schedule: AutoBackupSchedule) {
         viewModelScope.launch {
             preferences.setAutoBackup(schedule)
+            AutoBackupScheduler.scheduleAutoBackup(getApplication(), schedule)
+            if (schedule != AutoBackupSchedule.OFF) {
+                AutoBackupScheduler.runAutoBackupIfDue(getApplication(), repository, preferences)
+            }
         }
     }
 
@@ -445,7 +494,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 address = address,
                 businessName = businessName,
                 notes = notes,
-                initialBalance = initialBalance
+                initialBalance = initialBalance,
+                isBangla = language.value == AppLanguage.BANGLA
             )
             onSuccess?.invoke(id)
         }
@@ -459,6 +509,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCustomer(id: Long) {
         viewModelScope.launch {
+            val pendingReminders = repository.getPendingRemindersForCustomerSync(id)
+            for (r in pendingReminders) {
+                ReminderNotificationScheduler.cancelReminder(getApplication(), r.id)
+            }
             repository.softDeleteCustomer(id)
         }
     }
@@ -466,12 +520,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreCustomer(id: Long) {
         viewModelScope.launch {
             repository.restoreCustomer(id)
+            val customer = repository.getCustomerById(id)
+            if (customer != null) {
+                val now = System.currentTimeMillis()
+                val isBangla = language.value == AppLanguage.BANGLA
+                val pendingReminders = repository.getPendingRemindersForCustomerSync(id)
+                for (r in pendingReminders) {
+                    if (r.dateTime > now + 5_000L) {
+                        ReminderNotificationScheduler.scheduleReminder(
+                            context = getApplication(),
+                            reminderId = r.id,
+                            customerId = id,
+                            customerName = customer.name,
+                            note = r.note,
+                            triggerAtMs = r.dateTime,
+                            isBangla = isBangla
+                        )
+                    }
+                }
+            }
         }
     }
 
     fun permanentlyDeleteCustomer(id: Long) {
-        viewModelScope.launch {
-            repository.permanentlyDeleteCustomer(id)
+        viewModelScope.launch(Dispatchers.IO) {
+            val pendingReminders = repository.getPendingRemindersForCustomerSync(id)
+            for (r in pendingReminders) {
+                ReminderNotificationScheduler.cancelReminder(getApplication(), r.id)
+            }
+            val removedAttachments = repository.permanentlyDeleteCustomer(id)
+            for (uri in removedAttachments) {
+                AttachmentStorageManager.deleteAttachmentIfInternal(getApplication(), uri)
+            }
         }
     }
 
@@ -522,6 +602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            val oldAttachmentUri = repository.getTransactionById(id)?.attachmentUri
             val updated = repository.updateTransaction(
                 id = id,
                 amount = amount,
@@ -536,6 +617,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 newCustomerId = newCustomerId
             )
             if (updated) {
+                if (oldAttachmentUri != null && oldAttachmentUri != attachmentUri) {
+                    withContext(Dispatchers.IO) {
+                        AttachmentStorageManager.deleteAttachmentIfInternal(getApplication(), oldAttachmentUri)
+                    }
+                }
                 onSuccess?.invoke()
             }
         }
@@ -554,34 +640,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun permanentlyDeleteTransaction(id: Long) {
-        viewModelScope.launch {
-            repository.permanentlyDeleteTransaction(id)
+        viewModelScope.launch(Dispatchers.IO) {
+            val removedUri = repository.permanentlyDeleteTransaction(id)
+            AttachmentStorageManager.deleteAttachmentIfInternal(getApplication(), removedUri)
         }
     }
 
     // Reminders
-    fun addReminder(customerId: Long, dateTime: Long, note: String) {
+    fun addReminder(customerId: Long, dateTime: Long, note: String, onSaved: (() -> Unit)? = null) {
         viewModelScope.launch {
-            repository.addReminder(activeKhataId.value, customerId, dateTime, note)
+            val isBangla = language.value == AppLanguage.BANGLA
+            val id = repository.addReminder(activeKhataId.value, customerId, dateTime, note)
+            val customer = rawCustomers.value.find { it.id == customerId } ?: repository.getCustomerById(customerId)
+            val customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer"
+            ReminderNotificationScheduler.scheduleReminder(
+                context = getApplication(),
+                reminderId = id,
+                customerId = customerId,
+                customerName = customerName,
+                note = note,
+                triggerAtMs = dateTime,
+                isBangla = isBangla
+            )
+            onSaved?.invoke()
         }
     }
 
     fun markReminderCompleted(id: Long) {
         viewModelScope.launch {
             repository.markReminderCompleted(id)
+            ReminderNotificationScheduler.cancelReminder(getApplication(), id)
         }
     }
 
     fun deleteReminder(reminder: ReminderEntity) {
         viewModelScope.launch {
             repository.deleteReminder(reminder)
+            ReminderNotificationScheduler.cancelReminder(getApplication(), reminder.id)
         }
     }
 
     // Trash
     fun emptyTrash() {
-        viewModelScope.launch {
-            repository.emptyTrash()
+        viewModelScope.launch(Dispatchers.IO) {
+            val removedAttachments = repository.emptyTrash()
+            for (uri in removedAttachments) {
+                AttachmentStorageManager.deleteAttachmentIfInternal(getApplication(), uri)
+            }
         }
     }
 
@@ -598,7 +703,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             preferences.setOnboardingDone(true)
             val current = activeKhata.value
             if (current != null) {
-                repository.updateKhata(current.copy(name = "মূল খাতা", businessName = businessName))
+                val defaultKhataName = if (language == AppLanguage.BANGLA) "মূল খাতা" else "Main Ledger"
+                repository.updateKhata(current.copy(name = defaultKhataName, businessName = businessName))
             }
             _isAppUnlocked.value = true
         }
@@ -653,6 +759,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         unitPrice: Long? = null,
         discount: Long? = null,
         category: String = "",
+        attachmentUri: String? = null,
         onSuccess: ((TransactionEntity) -> Unit)? = null
     ) {
         viewModelScope.launch {
@@ -666,6 +773,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 discount = discount,
                 note = note,
                 category = category,
+                attachmentUri = attachmentUri,
                 date = date
             )
             val txn = repository.getTransactionById(txnId)
@@ -675,8 +783,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createReminder(customerId: Long, dateTime: Long, note: String) {
-        addReminder(customerId, dateTime, note)
+    fun createReminder(customerId: Long, dateTime: Long, note: String, onSaved: (() -> Unit)? = null) {
+        addReminder(customerId, dateTime, note, onSaved)
     }
 
     fun checkAutoRestoreOnLaunch() {
@@ -726,18 +834,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createBackup(onSuccess: ((BackupEntity) -> Unit)? = null) {
+    fun createBackup(
+        onSuccess: ((BackupEntity) -> Unit)? = null,
+        onError: (() -> Unit)? = null
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = LocalBackupManager.createBackup(getApplication(), repository)
-            if (result != null) {
-                withContext(Dispatchers.Main) {
+            withContext(Dispatchers.Main) {
+                if (result != null) {
                     onSuccess?.invoke(result)
+                } else {
+                    onError?.invoke()
                 }
             }
         }
     }
 
-    fun restoreBackup(file: File, merge: Boolean, onSuccess: (() -> Unit)? = null) {
+    fun importBackup(
+        uri: Uri,
+        onPreview: (BackupPreviewInfo) -> Unit,
+        onError: () -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val preview = LocalBackupManager.importBackupFromUri(getApplication(), uri, repository)
+            withContext(Dispatchers.Main) {
+                if (preview != null) {
+                    onPreview(preview)
+                } else {
+                    onError()
+                }
+            }
+        }
+    }
+
+    fun restoreBackup(
+        file: File,
+        merge: Boolean,
+        onSuccess: (() -> Unit)? = null,
+        onError: (() -> Unit)? = null
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             _isRestoringBackup.value = true
             val payload = LocalBackupManager.restoreFromFile(getApplication(), file, repository, merge)
@@ -750,16 +885,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.Main) {
                     onSuccess?.invoke()
                 }
+            } else {
+                withContext(Dispatchers.Main) {
+                    onError?.invoke()
+                }
             }
             _isRestoringBackup.value = false
         }
     }
 
-    fun deleteBackup(record: BackupEntity) {
+    fun deleteBackup(record: BackupEntity, onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val deleted = LocalBackupManager.deleteBackupFile(getApplication(), File(record.filePath))
             if (deleted) {
                 repository.deleteBackup(record)
+            }
+            withContext(Dispatchers.Main) {
+                onResult?.invoke(deleted)
             }
         }
     }
@@ -775,18 +917,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // Generate receipt data for a transaction
     fun getReceiptData(transaction: TransactionEntity): ReceiptData {
+        val isBangla = language.value == AppLanguage.BANGLA
         val customer = rawCustomers.value.find { it.id == transaction.customerId }
-        val bizName = businessName.value.ifEmpty { "টালি খাতা প্রো" }
-        val kName = activeKhata.value?.name ?: "খাতা"
+        val bizName = businessName.value.ifEmpty { if (isBangla) "টালি খাতা প্রো" else "Tally Khata Pro" }
+        val kName = activeKhata.value?.name ?: if (isBangla) "খাতা" else "Ledger"
 
         return ReceiptData(
             receiptNo = "TK-${transaction.id}",
             businessName = bizName,
             khataName = kName,
-            customerName = customer?.name ?: "কাস্টমার",
+            customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer",
             customerPhone = customer?.phone ?: "",
-            dateString = BanglaUtils.formatDate(transaction.date, isBangla = language.value == AppLanguage.BANGLA),
-            timeString = BanglaUtils.formatTime(transaction.date, isBangla = language.value == AppLanguage.BANGLA),
+            dateString = BanglaUtils.formatDate(transaction.date, isBangla = isBangla),
+            timeString = BanglaUtils.formatTime(transaction.date, isBangla = isBangla),
             previousBalance = transaction.previousBalance,
             transactionAmount = transaction.amount,
             transactionType = TransactionType.fromString(transaction.type),

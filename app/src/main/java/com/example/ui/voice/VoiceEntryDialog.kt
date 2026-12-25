@@ -3,10 +3,11 @@ package com.example.ui.voice
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,21 +16,33 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,8 +50,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,7 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -57,13 +72,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.entities.CustomerEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
-import com.example.domain.parser.ParsedVoiceTransaction
 import com.example.domain.parser.VoiceTransactionParser
 import com.example.domain.utils.BanglaUtils
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.PaymentRed
-import java.util.Locale
+import com.example.ui.theme.TallyTheme
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceEntryDialog(
     customers: List<CustomerEntity>,
@@ -71,14 +84,36 @@ fun VoiceEntryDialog(
     onDismiss: () -> Unit,
     onSaveTransaction: (customerId: Long, type: TransactionType, amount: Long, note: String) -> Unit
 ) {
-    var inputText by remember { mutableStateOf("") }
-    var parsedResult by remember { mutableStateOf<ParsedVoiceTransaction?>(null) }
-    var showConfirmation by remember { mutableStateOf(false) }
-
     val context = LocalContext.current
     val isBangla = language == AppLanguage.BANGLA
+    val colors = TallyTheme.colors
 
-    // Speech Recognizer launcher
+    var inputText by remember { mutableStateOf("") }
+    var showConfirmation by remember { mutableStateOf(false) }
+
+    // Editable confirmation state (never silently fall back to first customer or 1L!)
+    var selectedCustomerId by remember { mutableLongStateOf(0L) }
+    var customerWasMatched by remember { mutableStateOf(false) }
+    var detectedNameHint by remember { mutableStateOf("") }
+    var selectedType by remember { mutableStateOf(TransactionType.CREDIT) }
+    var amountInput by remember { mutableStateOf("") }
+    var noteInput by remember { mutableStateOf("") }
+    var customerDropdownExpanded by remember { mutableStateOf(false) }
+
+    var customerSearchQuery by remember { mutableStateOf("") }
+
+    fun applyParsedResult(text: String) {
+        val parsed = VoiceTransactionParser.parse(text, customers, isBangla = isBangla)
+        selectedCustomerId = parsed.matchedCustomer?.id ?: 0L
+        customerWasMatched = parsed.matchedCustomer != null
+        detectedNameHint = parsed.detectedCustomerName
+        selectedType = parsed.type
+        amountInput = if (parsed.amount > 0L) parsed.amount.toString() else ""
+        val prefix = if (isBangla) "ভয়েস এন্ট্রি: " else "Voice entry: "
+        noteInput = (prefix + parsed.rawText).take(500)
+        showConfirmation = true
+    }
+
     val speechLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -86,18 +121,24 @@ fun VoiceEntryDialog(
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
                 inputText = spoken
-                val parsed = VoiceTransactionParser.parse(spoken, customers)
-                parsedResult = parsed
-                showConfirmation = true
+                applyParsedResult(spoken)
             }
         }
     }
 
-    val samplePhrases = listOf(
-        "রহিমকে পাঁচ হাজার টাকা দিলাম",
-        "করিম ৫০০ টাকা জমা দিল",
-        "সুমন বাকিতে ২০০০ টাকার মাল নিল"
-    )
+    val samplePhrases = if (isBangla) {
+        listOf(
+            "রহিমকে পাঁচ হাজার টাকা দিলাম",
+            "করিম ৫০০ টাকা জমা দিল",
+            "সুমন বাকিতে ২০০০ টাকার মাল নিল"
+        )
+    } else {
+        listOf(
+            "Rahim paid 500",
+            "Karim received 1200",
+            "Sumon credit 2000"
+        )
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -118,7 +159,6 @@ fun VoiceEntryDialog(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -127,20 +167,23 @@ fun VoiceEntryDialog(
                     Text(
                         text = if (isBangla) "ভয়েস লেনদেন এন্ট্রি" else "Voice Entry",
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isBangla) "বন্ধ করুন" else "Close"
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (!showConfirmation) {
-                    // Big Voice Mic Button
                     Box(
                         modifier = Modifier
-                            .size(90.dp)
+                            .size(88.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .clickable {
@@ -150,15 +193,29 @@ fun VoiceEntryDialog(
                                             RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                                             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                                         )
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "কথা বলুন: যেমন 'রহিম ৫০০ টাকা জমা দিল'")
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE,
+                                            if (isBangla) "bn-BD" else "en-US"
+                                        )
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_PROMPT,
+                                            if (isBangla) {
+                                                "কথা বলুন: যেমন 'রহিম ৫০০ টাকা জমা দিল'"
+                                            } else {
+                                                "Speak: e.g. 'Rahim paid 500'"
+                                            }
+                                        )
                                     }
                                     speechLauncher.launch(intent)
-                                } catch (e: Exception) {
-                                    android.widget.Toast.makeText(
+                                } catch (_: Exception) {
+                                    Toast.makeText(
                                         context,
-                                        if (isBangla) "আপনার ডিভাইসে ভয়েস রিকগনিশন সমর্থন করছে না। অনুগ্রহ করে লিখে বা উদাহরণে ট্যাপ করুন।" else "Speech recognition not supported on this device. Please type or tap sample.",
-                                        android.widget.Toast.LENGTH_LONG
+                                        if (isBangla) {
+                                            "এই ডিভাইসে ভয়েস রিকগনিশন পাওয়া যায়নি। নিচে লিখে বা উদাহরণে ট্যাপ করুন।"
+                                        } else {
+                                            "Speech recognition is unavailable on this device. Please type or tap a sample below."
+                                        },
+                                        Toast.LENGTH_LONG
                                     ).show()
                                 }
                             }
@@ -167,9 +224,9 @@ fun VoiceEntryDialog(
                     ) {
                         Icon(
                             Icons.Default.Mic,
-                            contentDescription = "Tap to speak",
+                            contentDescription = if (isBangla) "কথা বলতে ট্যাপ করুন" else "Tap to speak",
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                     }
 
@@ -181,18 +238,19 @@ fun VoiceEntryDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (isBangla) "অথবা নিচের উদাহরণে ক্লিক করুন বা লিখুন" else "Or type/select a sentence below",
+                        text = if (isBangla) "অথবা নিচে লিখুন বা উদাহরণ বেছে নিন" else "Or type a phrase or select a sample",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Text input alternative
                     OutlinedTextField(
                         value = inputText,
                         onValueChange = { inputText = it },
-                        placeholder = { Text(if (isBangla) "বাংলায় বলুন বা লিখুন..." else "Say or type sentence...") },
+                        placeholder = {
+                            Text(if (isBangla) "বাংলায় বলুন বা লিখুন..." else "Speak or type transaction...")
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         singleLine = true
@@ -200,13 +258,12 @@ fun VoiceEntryDialog(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Quick Sample Chips
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (isBangla) "উদাহরণ বাক্যসমূহ:" else "Sample Sentences:",
+                            text = if (isBangla) "উদাহরণ বাক্য:" else "Sample phrases:",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -214,21 +271,19 @@ fun VoiceEntryDialog(
                         samplePhrases.forEach { phrase ->
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
                                         inputText = phrase
-                                        val parsed = VoiceTransactionParser.parse(phrase, customers)
-                                        parsedResult = parsed
-                                        showConfirmation = true
+                                        applyParsedResult(phrase)
                                     }
                             ) {
                                 Text(
                                     text = "“$phrase”",
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                 )
                             }
                         }
@@ -239,144 +294,340 @@ fun VoiceEntryDialog(
                     Button(
                         onClick = {
                             if (inputText.isNotBlank()) {
-                                val parsed = VoiceTransactionParser.parse(inputText, customers)
-                                parsedResult = parsed
-                                showConfirmation = true
+                                applyParsedResult(inputText)
                             }
                         },
                         enabled = inputText.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text(if (isBangla) "লেনদেন শনাক্ত করুন" else "Process Voice")
+                        Text(if (isBangla) "লেনদেন শনাক্ত করুন" else "Analyze Entry")
                     }
                 } else {
-                    // CONFIRMATION SCREEN (Requirement: Never save automatically!)
-                    val parsed = parsedResult
-                    if (parsed != null) {
+                    val selectedCustomer = customers.find { it.id == selectedCustomerId }
+                    val parsedAmount = BanglaUtils.parseLongSafe(amountInput) ?: 0L
+                    val canSave = selectedCustomer != null && parsedAmount > 0L
+
+                    if (customers.isEmpty()) {
                         Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                            border = BorderStroke(1.dp, colors.warningBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    text = if (isBangla) "এই লেনদেনটি সংরক্ষণ করবেন?" else "Save this transaction?",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = colors.warning,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "“${parsed.rawText}”",
-                                    fontSize = 13.sp,
-                                    color = Color.Gray
-                                )
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
-                                // Parsed Breakdown
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = if (isBangla) "কাস্টমার:" else "Customer:", fontSize = 13.sp)
-                                    Text(
-                                        text = parsed.detectedCustomerName,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = if (isBangla) "ধরন:" else "Type:", fontSize = 13.sp)
-                                    val isCredit = parsed.type == TransactionType.CREDIT
-                                    Text(
-                                        text = if (isCredit) (if (isBangla) "🟢 পাওনা (Credit)" else "Credit") else (if (isBangla) "🔴 জমা (Payment)" else "Payment"),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isCredit) CreditGreen else PaymentRed
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = if (isBangla) "পরিমাণ:" else "Amount:", fontSize = 13.sp)
-                                    Text(
-                                        text = BanglaUtils.formatTaka(parsed.amount, isBangla = isBangla),
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = parsed.confidenceNotes,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.primary
+                                    text = if (isBangla) {
+                                        "এখনো কোনো কাস্টমার যোগ করা হয়নি। লেনদেন সংরক্ষণ করতে আগে একজন কাস্টমার তৈরি করুন।"
+                                    } else {
+                                        "No customers exist yet. Please add a customer before saving a voice entry."
+                                    },
+                                    fontSize = 12.sp,
+                                    color = colors.onWarningContainer
                                 )
                             }
                         }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        // Confirmation Buttons: সংরক্ষণ (Save) / বাতিল (Cancel)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    } else if (!customerWasMatched || parsedAmount <= 0L) {
+                        Card(
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = colors.warningContainer),
+                            border = BorderStroke(1.dp, colors.warningBorder),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    showConfirmation = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(if (isBangla) "বাতিল" else "Cancel")
-                            }
-
-                            Button(
-                                onClick = {
-                                    val targetName = parsed.detectedCustomerName.trim()
-                                    val resolvedCustomer = parsed.matchedCustomer
-                                        ?: customers.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
-                                        ?: customers.firstOrNull { it.name.contains(targetName, ignoreCase = true) || targetName.contains(it.name, ignoreCase = true) }
-                                        ?: customers.firstOrNull()
-                                    val customerId = resolvedCustomer?.id ?: 1L
-
-                                    onSaveTransaction(
-                                        customerId,
-                                        parsed.type,
-                                        parsed.amount,
-                                        "ভয়েস এন্ট্রি: ${parsed.rawText}"
-                                    )
-                                },
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .testTag("confirm_voice_save_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (parsed.type == TransactionType.CREDIT) CreditGreen else PaymentRed
+                                Icon(
+                                    Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = colors.warning,
+                                    modifier = Modifier.size(20.dp)
                                 )
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (isBangla) "সংরক্ষণ করুন" else "Save",
-                                    fontWeight = FontWeight.Bold
+                                    text = when {
+                                        !customerWasMatched && parsedAmount <= 0L -> if (isBangla) {
+                                            "কাস্টমার ও টাকার পরিমাণ শনাক্ত হয়নি। সংরক্ষণের আগে নিজে নির্বাচন করুন।"
+                                        } else {
+                                            "Customer and amount could not be matched. Please select them before saving."
+                                        }
+                                        !customerWasMatched -> if (isBangla) {
+                                            "‘$detectedNameHint’ নামে কোনো কাস্টমার পাওয়া যায়নি। সঠিক কাস্টমার বেছে নিন।"
+                                        } else {
+                                            "No customer matched '$detectedNameHint'. Please choose the right customer."
+                                        }
+                                        else -> if (isBangla) {
+                                            "টাকার পরিমাণ শনাক্ত হয়নি। নিচে সঠিক পরিমাণ লিখুন।"
+                                        } else {
+                                            "Amount was not detected. Please enter a valid amount below."
+                                        }
+                                    },
+                                    fontSize = 12.sp,
+                                    color = colors.onWarningContainer
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    // Searchable Customer selector button
+                    OutlinedButton(
+                        onClick = {
+                            if (customers.isNotEmpty()) {
+                                customerDropdownExpanded = true
+                            }
+                        },
+                        enabled = customers.isNotEmpty(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selectedCustomer == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("voice_customer_dropdown")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+                                Text(
+                                    text = selectedCustomer?.name
+                                        ?: if (isBangla) "কাস্টমার নির্বাচন করুন *" else "Select Customer *",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (selectedCustomer == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                if (!selectedCustomer?.phone.isNullOrBlank()) {
+                                    Text(
+                                        text = selectedCustomer?.phone.orEmpty(),
+                                        fontSize = 11.sp,
+                                        color = colors.mutedText,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Icon(
+                                Icons.Default.Search,
+                                contentDescription = if (isBangla) "কাস্টমার খুঁজুন" else "Search customer",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Editable type toggle
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selectedType == TransactionType.CREDIT) colors.credit else Color.Transparent)
+                                .clickable { selectedType = TransactionType.CREDIT }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isBangla) "পাওনা" else "Credit",
+                                color = if (selectedType == TransactionType.CREDIT) colors.onCredit else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selectedType == TransactionType.PAYMENT) colors.payment else Color.Transparent)
+                                .clickable { selectedType = TransactionType.PAYMENT }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isBangla) "জমা" else "Payment",
+                                color = if (selectedType == TransactionType.PAYMENT) colors.onPayment else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Editable amount
+                    OutlinedTextField(
+                        value = amountInput,
+                        onValueChange = { raw ->
+                            amountInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                        },
+                        label = { Text(if (isBangla) "টাকার পরিমাণ (৳) *" else "Amount (৳) *") },
+                        prefix = { Text("৳ ") },
+                        isError = parsedAmount <= 0L,
+                        supportingText = if (amountInput.isNotEmpty() && parsedAmount <= 0L) {
+                            {
+                                Text(
+                                    if (isBangla) "০-এর বেশি টাকার পরিমাণ লিখুন"
+                                    else "Enter an amount greater than 0"
+                                )
+                            }
+                        } else null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("voice_amount_input"),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Editable note
+                    OutlinedTextField(
+                        value = noteInput,
+                        onValueChange = { noteInput = it.take(500) },
+                        label = { Text(if (isBangla) "বিবরণ" else "Note") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showConfirmation = false },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (isBangla) "আবার বলুন" else "Retry")
+                        }
+
+                        Button(
+                            onClick = {
+                                if (canSave) {
+                                    onSaveTransaction(
+                                        selectedCustomerId,
+                                        selectedType,
+                                        parsedAmount,
+                                        noteInput.trim()
+                                    )
+                                }
+                            },
+                            enabled = canSave,
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .testTag("confirm_voice_save_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedType == TransactionType.CREDIT) colors.credit else colors.payment,
+                                contentColor = if (selectedType == TransactionType.CREDIT) colors.onCredit else colors.onPayment
+                            )
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isBangla) "সংরক্ষণ করুন" else "Save",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (customerDropdownExpanded) {
+        val filteredCustomers = remember(customers, customerSearchQuery) {
+            val q = customerSearchQuery.trim()
+            val qDigits = BanglaUtils.toEnglishDigits(q)
+            if (q.isEmpty()) customers
+            else customers.filter {
+                it.name.contains(q, ignoreCase = true) ||
+                    it.phone.contains(q) ||
+                    it.phone.contains(qDigits) ||
+                    it.businessName.contains(q, ignoreCase = true)
+            }
+        }
+        Dialog(onDismissRequest = { customerDropdownExpanded = false }) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = if (isBangla) "কাস্টমার নির্বাচন" else "Select Customer",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = customerSearchQuery,
+                        onValueChange = { customerSearchQuery = it },
+                        placeholder = { Text(if (isBangla) "নাম বা মোবাইল খুঁজুন" else "Search name or phone") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                        items(filteredCustomers, key = { it.id }) { cust ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedCustomerId = cust.id
+                                        customerWasMatched = true
+                                        customerDropdownExpanded = false
+                                        customerSearchQuery = ""
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    text = cust.name,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (cust.id == selectedCustomerId) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                if (cust.phone.isNotEmpty()) {
+                                    Text(cust.phone, fontSize = 12.sp, color = colors.mutedText)
+                                }
+                            }
+                            HorizontalDivider(color = colors.divider)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextButton(
+                        onClick = { customerDropdownExpanded = false },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(if (isBangla) "বন্ধ করুন" else "Close")
                     }
                 }
             }

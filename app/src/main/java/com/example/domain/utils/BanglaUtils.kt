@@ -71,5 +71,39 @@ object BanglaUtils {
         val dtStr = dateTimeFormat.get()?.format(Date(timestamp)) ?: ""
         return if (isBangla) toBanglaDigits(dtStr) else dtStr
     }
+
+    fun parseLongSafe(input: String): Long? {
+        val normalized = toEnglishDigits(input).trim()
+        if (normalized.isEmpty()) return null
+        return normalized.toLongOrNull()
+    }
+
+    fun parseDoubleSafe(input: String): Double? {
+        val normalized = toEnglishDigits(input).trim()
+        if (normalized.isEmpty()) return null
+        return normalized.toDoubleOrNull()
+    }
+
+    fun formatBalanceForMessage(balance: Long, isBangla: Boolean): String {
+        val absFormatted = formatTaka(kotlin.math.abs(balance), isBangla = isBangla, showSymbol = true)
+        return when {
+            balance > 0 -> if (isBangla) "বাকি $absFormatted" else "due $absFormatted"
+            balance < 0 -> if (isBangla) "অগ্রিম জমা $absFormatted" else "advance $absFormatted"
+            else -> if (isBangla) "হিসাব পরিশোধিত ($absFormatted)" else "settled ($absFormatted)"
+        }
+    }
+
+    fun formatFileSize(sizeBytes: Long, isBangla: Boolean): String {
+        val raw = when {
+            sizeBytes < 1024L -> "$sizeBytes B"
+            sizeBytes < 1024L * 1024L -> {
+                val kb = sizeBytes / 1024.0
+                if (kb < 10.0) String.format(Locale.US, "%.1f KB", kb) else "${sizeBytes / 1024L} KB"
+            }
+            else -> String.format(Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
+        }
+        return if (isBangla) toBanglaDigits(raw) else raw
+    }
 }
+
 

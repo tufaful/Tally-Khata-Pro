@@ -95,16 +95,18 @@ fun AutoRestoreBackupDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val displayDate = if (isBangla) BanglaUtils.toBanglaDigits(preview.dateString) else preview.dateString
+                        val sizeStr = BanglaUtils.formatFileSize(preview.sizeBytes, isBangla)
                         Text(
-                            text = "📁 ${preview.fileName}",
+                            text = preview.fileName,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "🕒 ${preview.dateString}",
+                            text = "$displayDate • $sizeStr",
                             fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(
@@ -113,16 +115,15 @@ fun AutoRestoreBackupDialog(
                         ) {
                             val cCountStr = if (isBangla) BanglaUtils.toBanglaDigits(preview.customerCount.toLong()) else preview.customerCount.toString()
                             val tCountStr = if (isBangla) BanglaUtils.toBanglaDigits(preview.transactionCount.toLong()) else preview.transactionCount.toString()
-                            val sizeStr = "${preview.sizeBytes / 1024} KB"
 
                             Text(
-                                text = if (isBangla) "👥 কাস্টমার: $cCountStr জন" else "👥 Customers: $cCountStr",
+                                text = if (isBangla) "কাস্টমার: $cCountStr জন" else "Customers: $cCountStr",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = if (isBangla) "📝 লেনদেন: $tCountStr টি" else "📝 Txns: $tCountStr",
+                                text = if (isBangla) "লেনদেন: $tCountStr টি" else "Txns: $tCountStr",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary

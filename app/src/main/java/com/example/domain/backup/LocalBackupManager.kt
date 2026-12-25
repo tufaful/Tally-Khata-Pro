@@ -1,8 +1,11 @@
 package com.example.domain.backup
 
 import android.content.Context
+import android.content.Intent
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Environment
+import androidx.core.content.FileProvider
 import com.example.data.entities.BackupEntity
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.KhataEntity
@@ -29,7 +32,8 @@ data class BackupPreviewInfo(
     val khataCount: Int,
     val customerCount: Int,
     val transactionCount: Int,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val timestampMs: Long = 0L
 )
 
 data class BackupPayload(
@@ -93,11 +97,31 @@ object LocalBackupManager {
      * Primary: /storage/emulated/0/Documents/TallyKhata/
      * Secondary fallback: /storage/emulated/0/Download/TallyKhata/
      */
+    private fun isDirectoryWritable(dir: File): Boolean {
+        return try {
+            if (!dir.exists() && !dir.mkdirs()) return false
+            if (!dir.isDirectory) return false
+            val probe = File(dir, ".tk_probe_${System.nanoTime()}")
+            val created = probe.createNewFile()
+            if (created) probe.delete()
+            created
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Dedicated public backup directory on external storage:
+     * Primary: /storage/emulated/0/Documents/TallyKhata/
+     * Secondary fallback: /storage/emulated/0/Download/TallyKhata/
+     * Falls back to app-private directories if Android 11+ Scoped Storage blocks writing
+     * to a pre-existing folder owned by a prior install.
+     */
     fun getPublicBackupDirectory(context: Context): File {
         try {
             val documentsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
             val tallyDocsDir = File(documentsDir, DIRECTORY_NAME)
-            if (tallyDocsDir.exists() || tallyDocsDir.mkdirs()) {
+            if (isDirectoryWritable(tallyDocsDir)) {
                 return tallyDocsDir
             }
         } catch (_: Exception) { }
@@ -105,13 +129,13 @@ object LocalBackupManager {
         try {
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val tallyDownloadDir = File(downloadsDir, DIRECTORY_NAME)
-            if (tallyDownloadDir.exists() || tallyDownloadDir.mkdirs()) {
+            if (isDirectoryWritable(tallyDownloadDir)) {
                 return tallyDownloadDir
             }
         } catch (_: Exception) { }
 
         val externalFiles = context.getExternalFilesDir(DIRECTORY_NAME)
-        if (externalFiles != null && (externalFiles.exists() || externalFiles.mkdirs())) {
+        if (externalFiles != null && isDirectoryWritable(externalFiles)) {
             return externalFiles
         }
 
@@ -358,15 +382,20 @@ object LocalBackupManager {
                 return@withContext null
             }
 
-            FileOutputStream(tempFile).use { fos ->
-                // Compact JSON avoids 2x whitespace overhead for faster I/O and smaller backups
-                fos.write(rootJson.toString().toByteArray(Charsets.UTF_8))
-                fos.flush()
-            }
+            try {
+                FileOutputStream(tempFile).use { fos ->
+                    // Compact JSON avoids 2x whitespace overhead for faster I/O and smaller backups
+                    fos.write(rootJson.toString().toByteArray(Charsets.UTF_8))
+                    fos.flush()
+                }
 
-            if (!tempFile.renameTo(file)) {
-                tempFile.copyTo(file, overwrite = true)
-                tempFile.delete()
+                if (!tempFile.renameTo(file)) {
+                    tempFile.copyTo(file, overwrite = true)
+                    tempFile.delete()
+                }
+            } catch (e: Exception) {
+                if (tempFile.exists()) tempFile.delete()
+                throw e
             }
 
             MediaScannerConnection.scanFile(
@@ -432,7 +461,8 @@ object LocalBackupManager {
                 khataCount = kCount,
                 customerCount = cCount,
                 transactionCount = tCount,
-                sizeBytes = file.length()
+                sizeBytes = file.length(),
+                timestampMs = timestamp
             )
         } catch (_: Exception) {
             null
@@ -486,7 +516,7 @@ object LocalBackupManager {
                         address = SecurityUtils.sanitizeTextInput(o.optString("address", ""), 250),
                         businessName = SecurityUtils.sanitizeTextInput(o.optString("businessName", ""), 120),
                         notes = SecurityUtils.sanitizeTextInput(o.optString("notes", ""), 500),
-                        photoUri = sanitizeStoredUri(o.optString("photoUri", "")),
+                        photoUri = sanitizeStoredUri(context, o.optString("photoUri", "")),
                         currentBalance = o.optLong("currentBalance", 0L),
                         totalCredit = o.optLong("totalCredit", 0L).coerceAtLeast(0L),
                         totalPayment = o.optLong("totalPayment", 0L).coerceAtLeast(0L),
@@ -519,7 +549,7 @@ object LocalBackupManager {
                         newBalance = o.optLong("newBalance", 0L),
                         note = SecurityUtils.sanitizeTextInput(o.optString("note", ""), 500),
                         category = SecurityUtils.sanitizeTextInput(o.optString("category", ""), 80),
-                        attachmentUri = sanitizeStoredUri(o.optString("attachmentUri", "")),
+                        attachmentUri = sanitizeStoredUri(context, o.optString("attachmentUri", "")),
                         date = o.optLong("date", System.currentTimeMillis()),
                         isDeleted = o.optBoolean("isDeleted", false),
                         createdAt = o.optLong("createdAt", System.currentTimeMillis()),
@@ -608,10 +638,129 @@ object LocalBackupManager {
         return SecurityUtils.sha256Hex(canonical)
     }
 
-    private fun sanitizeStoredUri(raw: String): String? {
+    suspend fun importBackupFromUri(
+        context: Context,
+        sourceUri: Uri,
+        repository: TallyRepository
+    ): BackupPreviewInfo? = withContext(Dispatchers.IO) {
+        val tempCacheFile = File(context.cacheDir, "import_validate_${System.nanoTime()}.json")
+        try {
+            var totalBytes = 0L
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(tempCacheFile).use { output ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        totalBytes += read
+                        if (totalBytes > MAX_BACKUP_FILE_BYTES) {
+                            output.close()
+                            tempCacheFile.delete()
+                            return@withContext null
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            } ?: return@withContext null
+
+            if (readAndValidateBackupJson(tempCacheFile) == null) {
+                tempCacheFile.delete()
+                return@withContext null
+            }
+
+            val backupDir = getPublicBackupDirectory(context)
+            val timeStampStr = tlTimestampFormat.get()!!.format(Date())
+            val destFile = File(backupDir, "${FILE_PREFIX}import_${timeStampStr}${FILE_EXTENSION}")
+            if (!SecurityUtils.isFileInsideDirectory(destFile, backupDir)) {
+                tempCacheFile.delete()
+                return@withContext null
+            }
+
+            tempCacheFile.copyTo(destFile, overwrite = true)
+            tempCacheFile.delete()
+
+            val preview = inspectBackupFile(context, destFile)
+            if (preview == null) {
+                destFile.delete()
+                return@withContext null
+            }
+
+            syncBackups(context, repository)
+            preview
+        } catch (_: Exception) {
+            if (tempCacheFile.exists()) tempCacheFile.delete()
+            null
+        }
+    }
+
+    suspend fun shareBackupFile(
+        context: Context,
+        sourceFile: File,
+        isBangla: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (!isAllowedBackupFile(context, sourceFile) || !sourceFile.exists()) {
+                return@withContext false
+            }
+            val shareDir = File(context.cacheDir, "backups_share").apply { mkdirs() }
+            val cutoff = System.currentTimeMillis() - (24L * 60L * 60L * 1000L)
+            shareDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) f.delete()
+            }
+            val cachedCopy = File(shareDir, sourceFile.name)
+            if (!SecurityUtils.isFileInsideDirectory(cachedCopy, shareDir)) return@withContext false
+            sourceFile.copyTo(cachedCopy, overwrite = true)
+
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                cachedCopy
+            )
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(
+                    Intent.EXTRA_SUBJECT,
+                    if (isBangla) "টালি খাতা প্রো ব্যাকআপ" else "Tally Khata Pro Backup"
+                )
+                putExtra(Intent.EXTRA_TEXT, sourceFile.name)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(
+                intent,
+                if (isBangla) "ব্যাকআপ শেয়ার করুন" else "Share Backup"
+            )
+            withContext(Dispatchers.Main) {
+                context.startActivity(chooser)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sanitizeStoredUri(context: Context, raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        // Allow only content:// URIs for attachments/photos; block file:// or javascript:
-        return if (trimmed.startsWith("content://")) trimmed.take(500) else null
+        if (trimmed.contains("..")) return null
+        return when {
+            trimmed.startsWith("content://") -> trimmed.take(500)
+            trimmed.startsWith("file://") -> {
+                try {
+                    val uri = Uri.parse(trimmed)
+                    val path = uri.path ?: return null
+                    val target = File(path)
+                    val attachmentsDir = File(context.filesDir, "attachments")
+                    if (SecurityUtils.isFileInsideDirectory(target, attachmentsDir)) {
+                        trimmed.take(500)
+                    } else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            else -> null
+        }
     }
 }
+

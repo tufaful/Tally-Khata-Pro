@@ -78,6 +78,7 @@ class TallyRepository(private val db: AppDatabase) {
     }
 
     suspend fun deleteKhata(id: Long) = withContext(Dispatchers.IO) {
+        if (khataDao.getActiveKhataCount() <= 1) return@withContext
         khataDao.softDeleteKhata(id)
         auditLogDao.insertLog(
             AuditLogEntity(
@@ -122,7 +123,8 @@ class TallyRepository(private val db: AppDatabase) {
         businessName: String = "",
         notes: String = "",
         initialBalance: Long = 0L,
-        photoUri: String? = null
+        photoUri: String? = null,
+        isBangla: Boolean = true
     ): Long = withContext(Dispatchers.IO) {
         db.withTransaction {
             val cleanName = SecurityUtils.sanitizeTextInput(name, 120)
@@ -158,8 +160,8 @@ class TallyRepository(private val db: AppDatabase) {
                     customerId = customerId,
                     type = type,
                     amount = amount,
-                    note = "পূর্বের বকেয়া / প্রারম্ভিক জের",
-                    category = "প্রারম্ভিক জের"
+                    note = if (isBangla) "পূর্বের বকেয়া / প্রারম্ভিক জের" else "Opening Balance",
+                    category = if (isBangla) "প্রারম্ভিক জের" else "Opening Balance"
                 )
             }
             customerId
@@ -205,8 +207,18 @@ class TallyRepository(private val db: AppDatabase) {
         )
     }
 
-    suspend fun permanentlyDeleteCustomer(id: Long) = withContext(Dispatchers.IO) {
-        customerDao.permanentlyDeleteCustomer(id)
+    suspend fun permanentlyDeleteCustomer(id: Long): List<String> = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val attachments = transactionDao.getAttachmentUrisForCustomerSync(id)
+            transactionDao.deleteTransactionsForCustomer(id)
+            reminderDao.deleteRemindersForCustomer(id)
+            customerDao.permanentlyDeleteCustomer(id)
+            attachments
+        }
+    }
+
+    suspend fun getPendingRemindersForCustomerSync(customerId: Long): List<ReminderEntity> = withContext(Dispatchers.IO) {
+        reminderDao.getPendingRemindersForCustomerSync(customerId)
     }
 
     // Summary & Analytics
@@ -330,13 +342,14 @@ class TallyRepository(private val db: AppDatabase) {
         }
     }
 
-    suspend fun permanentlyDeleteTransaction(id: Long) = withContext(Dispatchers.IO) {
+    suspend fun permanentlyDeleteTransaction(id: Long): String? = withContext(Dispatchers.IO) {
         db.withTransaction {
             val txn = transactionDao.getTransactionById(id)
             transactionDao.permanentlyDeleteTransaction(id)
             if (txn != null) {
                 recalculateCustomerMetricsInternal(txn.customerId)
             }
+            txn?.attachmentUri
         }
     }
 
@@ -524,8 +537,18 @@ class TallyRepository(private val db: AppDatabase) {
     // Trash
     fun getTrashCustomers(): Flow<List<CustomerEntity>> = customerDao.getTrashCustomers()
     fun getTrashTransactions(): Flow<List<TransactionEntity>> = transactionDao.getTrashTransactions()
-    suspend fun emptyTrash() = withContext(Dispatchers.IO) {
+    suspend fun emptyTrash(): List<String> = withContext(Dispatchers.IO) {
         db.withTransaction {
+            val trashedCustomerIds = customerDao.getAllCustomersSync()
+                .filter { it.isDeleted }
+                .map { it.id }
+            val attachmentUris = mutableListOf<String>()
+            attachmentUris.addAll(transactionDao.getTrashAttachmentUris())
+            for (cId in trashedCustomerIds) {
+                attachmentUris.addAll(transactionDao.getAttachmentUrisForCustomerSync(cId))
+                transactionDao.deleteTransactionsForCustomer(cId)
+                reminderDao.deleteRemindersForCustomer(cId)
+            }
             customerDao.emptyTrash()
             transactionDao.emptyTrash()
             auditLogDao.insertLog(
@@ -535,6 +558,7 @@ class TallyRepository(private val db: AppDatabase) {
                     description = "রিসাইকেল বিন সম্পূর্ণ খালি করা হয়েছে"
                 )
             )
+            attachmentUris.distinct()
         }
     }
 

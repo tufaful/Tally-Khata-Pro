@@ -45,6 +45,7 @@ class UserPreferences(private val context: Context) {
         val KEY_PIN_FAILED_ATTEMPTS = intPreferencesKey("pin_failed_attempts")
         val KEY_PIN_LOCKOUT_UNTIL = longPreferencesKey("pin_lockout_until")
         val KEY_AUTO_BACKUP = stringPreferencesKey("auto_backup")
+        val KEY_LAST_AUTO_BACKUP_AT = longPreferencesKey("last_auto_backup_at")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
 
         const val MAX_FAILED_PIN_ATTEMPTS = 5
@@ -53,7 +54,11 @@ class UserPreferences(private val context: Context) {
     }
 
     val activeKhataId: Flow<Long> = context.dataStore.data.map { it[KEY_ACTIVE_KHATA_ID] ?: 1L }
-    val businessName: Flow<String> = context.dataStore.data.map { it[KEY_BUSINESS_NAME] ?: "আমার দোকান" }
+    val businessName: Flow<String> = context.dataStore.data.map { prefs ->
+        val stored = prefs[KEY_BUSINESS_NAME]
+        if (!stored.isNullOrBlank()) stored
+        else if (prefs[KEY_LANGUAGE] == "en") "My Shop" else "আমার দোকান"
+    }
     val ownerName: Flow<String> = context.dataStore.data.map { it[KEY_OWNER_NAME] ?: "" }
     val phone: Flow<String> = context.dataStore.data.map { it[KEY_PHONE] ?: "" }
     val address: Flow<String> = context.dataStore.data.map { it[KEY_ADDRESS] ?: "" }
@@ -80,6 +85,7 @@ class UserPreferences(private val context: Context) {
             else -> AutoBackupSchedule.OFF
         }
     }
+    val lastAutoBackupAt: Flow<Long> = context.dataStore.data.map { it[KEY_LAST_AUTO_BACKUP_AT] ?: 0L }
     val isOnboardingDone: Flow<Boolean> = context.dataStore.data.map { it[KEY_ONBOARDING_DONE] ?: false }
 
     suspend fun setActiveKhataId(id: Long) {
@@ -167,43 +173,44 @@ class UserPreferences(private val context: Context) {
      * persisted exponential-backoff lockout after repeated failed attempts.
      */
     suspend fun verifyPin(candidatePin: String): PinVerificationResult = withContext(Dispatchers.Default) {
-        migrateLegacyPinIfNeeded()
         val now = System.currentTimeMillis()
-        val prefs = context.dataStore.data.first()
-
-        val lockoutUntil = prefs[KEY_PIN_LOCKOUT_UNTIL] ?: 0L
-        if (lockoutUntil > now) {
-            return@withContext PinVerificationResult.LockedOut(lockoutUntil)
+        val initialPrefs = context.dataStore.data.first()
+        if (!initialPrefs[KEY_LEGACY_PIN_CODE].isNullOrEmpty()) {
+            migrateLegacyPinIfNeeded()
         }
 
-        val storedHash = prefs[KEY_PIN_HASH].orEmpty()
-        val storedSalt = prefs[KEY_PIN_SALT].orEmpty()
-        val matched = SecurityUtils.verifyPin(candidatePin, storedHash, storedSalt)
-
-        if (matched) {
-            context.dataStore.edit {
-                it[KEY_PIN_FAILED_ATTEMPTS] = 0
-                it[KEY_PIN_LOCKOUT_UNTIL] = 0L
+        var result: PinVerificationResult = PinVerificationResult.Invalid(MAX_FAILED_PIN_ATTEMPTS)
+        context.dataStore.edit { prefs ->
+            val lockoutUntil = prefs[KEY_PIN_LOCKOUT_UNTIL] ?: 0L
+            if (lockoutUntil > now) {
+                result = PinVerificationResult.LockedOut(lockoutUntil)
+                return@edit
             }
-            PinVerificationResult.Success
-        } else {
-            val newFailedAttempts = (prefs[KEY_PIN_FAILED_ATTEMPTS] ?: 0) + 1
-            if (newFailedAttempts >= MAX_FAILED_PIN_ATTEMPTS) {
-                val multiplier = (1L shl (newFailedAttempts - MAX_FAILED_PIN_ATTEMPTS).coerceAtMost(4))
-                val duration = (BASE_LOCKOUT_MS * multiplier).coerceAtMost(MAX_LOCKOUT_MS)
-                val nextLockoutUntil = now + duration
-                context.dataStore.edit {
-                    it[KEY_PIN_FAILED_ATTEMPTS] = newFailedAttempts
-                    it[KEY_PIN_LOCKOUT_UNTIL] = nextLockoutUntil
-                }
-                PinVerificationResult.LockedOut(nextLockoutUntil)
+
+            val storedHash = prefs[KEY_PIN_HASH].orEmpty()
+            val storedSalt = prefs[KEY_PIN_SALT].orEmpty()
+            val matched = SecurityUtils.verifyPin(candidatePin, storedHash, storedSalt)
+
+            if (matched) {
+                prefs[KEY_PIN_FAILED_ATTEMPTS] = 0
+                prefs[KEY_PIN_LOCKOUT_UNTIL] = 0L
+                result = PinVerificationResult.Success
             } else {
-                context.dataStore.edit {
-                    it[KEY_PIN_FAILED_ATTEMPTS] = newFailedAttempts
+                val newFailedAttempts = (prefs[KEY_PIN_FAILED_ATTEMPTS] ?: 0) + 1
+                if (newFailedAttempts >= MAX_FAILED_PIN_ATTEMPTS) {
+                    val multiplier = (1L shl (newFailedAttempts - MAX_FAILED_PIN_ATTEMPTS).coerceAtMost(4))
+                    val duration = (BASE_LOCKOUT_MS * multiplier).coerceAtMost(MAX_LOCKOUT_MS)
+                    val nextLockoutUntil = now + duration
+                    prefs[KEY_PIN_FAILED_ATTEMPTS] = newFailedAttempts
+                    prefs[KEY_PIN_LOCKOUT_UNTIL] = nextLockoutUntil
+                    result = PinVerificationResult.LockedOut(nextLockoutUntil)
+                } else {
+                    prefs[KEY_PIN_FAILED_ATTEMPTS] = newFailedAttempts
+                    result = PinVerificationResult.Invalid(MAX_FAILED_PIN_ATTEMPTS - newFailedAttempts)
                 }
-                PinVerificationResult.Invalid(MAX_FAILED_PIN_ATTEMPTS - newFailedAttempts)
             }
         }
+        result
     }
 
     suspend fun setAutoBackup(schedule: AutoBackupSchedule) {
@@ -215,6 +222,10 @@ class UserPreferences(private val context: Context) {
                 AutoBackupSchedule.OFF -> "off"
             }
         }
+    }
+
+    suspend fun setLastAutoBackupAt(timestampMs: Long) {
+        context.dataStore.edit { it[KEY_LAST_AUTO_BACKUP_AT] = timestampMs }
     }
 
     suspend fun setOnboardingDone(done: Boolean) {

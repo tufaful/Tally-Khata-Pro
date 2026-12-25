@@ -43,11 +43,13 @@ val OnPaymentRedContainer = Color(0xFFB71C1C)
 
 // Financial Semantic Colors — Dark
 val DarkCreditGreen = Color(0xFF4FD1C5)
+val DarkOnCredit = Color(0xFF003731)
 val DarkCreditGreenContainer = Color(0xFF0D2E2A)
 val DarkCreditGreenBorder = Color(0xFF1F544D)
 val DarkOnCreditGreenContainer = Color(0xFF99F6E4)
 
 val DarkPaymentRed = Color(0xFFF87171)
+val DarkOnPayment = Color(0xFF450A0A)
 val DarkPaymentRedContainer = Color(0xFF311618)
 val DarkPaymentRedBorder = Color(0xFF5C2629)
 val DarkOnPaymentRedContainer = Color(0xFFFECACA)

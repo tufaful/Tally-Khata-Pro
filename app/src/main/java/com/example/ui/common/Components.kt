@@ -141,7 +141,7 @@ fun TallyHeader(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_app_logo),
-                        contentDescription = "Tally Khata Pro Logo",
+                        contentDescription = if (language == AppLanguage.BANGLA) "টালি খাতা প্রো লোগো" else "Tally Khata Pro Logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(40.dp)
@@ -163,9 +163,10 @@ fun TallyHeader(
                         )
                         Row(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { onKhataClick() }
-                                .padding(end = 4.dp, top = 1.dp, bottom = 1.dp)
+                                .padding(end = 6.dp, top = 4.dp, bottom = 4.dp)
                                 .testTag("khata_selector_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -178,7 +179,7 @@ fun TallyHeader(
                             )
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Switch Khata",
+                                contentDescription = if (language == AppLanguage.BANGLA) "খাতা পরিবর্তন" else "Switch Khata",
                                 tint = colors.mutedText,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -209,7 +210,12 @@ fun TallyHeader(
                         ) {
                             Icon(
                                 imageVector = if (privacyMode) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                contentDescription = if (privacyMode) "Show Balance" else "Hide Balance",
+                                contentDescription = when {
+                                    privacyMode && language == AppLanguage.BANGLA -> "ব্যালেন্স দেখান"
+                                    privacyMode -> "Show Balance"
+                                    language == AppLanguage.BANGLA -> "ব্যালেন্স লুকান"
+                                    else -> "Hide Balance"
+                                },
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -442,7 +448,7 @@ fun TransactionRow(
                 ) {
                     if (showCustomerName) {
                         Text(
-                            text = customerName.take(1).ifEmpty { "ক" },
+                            text = customerName.take(1).ifEmpty { if (isBangla) "ক" else "C" },
                             style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
                             color = avatarTextColor
                         )

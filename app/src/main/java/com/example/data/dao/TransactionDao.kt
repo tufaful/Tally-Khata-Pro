@@ -85,4 +85,13 @@ interface TransactionDao {
 
     @Query("SELECT * FROM transactions")
     suspend fun getAllTransactionsSync(): List<TransactionEntity>
+
+    @Query("SELECT attachmentUri FROM transactions WHERE isDeleted = 1 AND attachmentUri IS NOT NULL")
+    suspend fun getTrashAttachmentUris(): List<String>
+
+    @Query("SELECT attachmentUri FROM transactions WHERE customerId = :customerId AND attachmentUri IS NOT NULL")
+    suspend fun getAttachmentUrisForCustomerSync(customerId: Long): List<String>
+
+    @Query("DELETE FROM transactions WHERE customerId = :customerId")
+    suspend fun deleteTransactionsForCustomer(customerId: Long)
 }

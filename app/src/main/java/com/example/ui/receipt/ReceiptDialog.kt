@@ -2,9 +2,7 @@ package com.example.ui.receipt
 
 import android.content.Intent
 import android.net.Uri
-import android.print.PrintAttributes
-import android.print.PrintManager
-import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,14 +21,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,15 +35,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -58,8 +57,7 @@ import com.example.domain.model.TransactionType
 import com.example.domain.pdf.ReceiptPdfGenerator
 import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
-import com.example.ui.theme.CreditGreen
-import com.example.ui.theme.PaymentRed
+import com.example.ui.theme.TallyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,6 +72,8 @@ fun ReceiptDialog(
     val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
     val isCredit = receipt.transactionType == TransactionType.CREDIT
+    val colors = TallyTheme.colors
+    var isGeneratingPdf by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -94,7 +94,6 @@ fun ReceiptDialog(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,26 +102,28 @@ fun ReceiptDialog(
                     Text(
                         text = if (isBangla) "ডিজিটাল রসিদ" else "Digital Receipt",
                         fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isBangla) "বন্ধ করুন" else "Close"
+                        )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Receipt Slip Card Container
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp)),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // Crimson Header
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -135,117 +136,146 @@ fun ReceiptDialog(
                                     text = receipt.businessName,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "টালি খাতা রসিদ (${receipt.khataName})",
+                                    text = if (isBangla) {
+                                        "টালি খাতা রসিদ (${receipt.khataName})"
+                                    } else {
+                                        "Ledger Receipt (${receipt.khataName})"
+                                    },
                                     fontSize = 12.sp,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
 
-                        // Meta details
                         Column(modifier = Modifier.padding(16.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "রসিদ নং: ${receipt.receiptNo}",
+                                    text = if (isBangla) "রসিদ নং: ${receipt.receiptNo}" else "Receipt: ${receipt.receiptNo}",
                                     fontSize = 12.sp,
-                                    color = Color.Gray
+                                    color = colors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = "${receipt.dateString}, ${receipt.timeString}",
                                     fontSize = 12.sp,
-                                    color = Color.Gray
+                                    color = colors.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End
                                 )
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            HorizontalDivider(color = Color(0xFFF3F4F6))
+                            HorizontalDivider(color = colors.divider)
                             Spacer(modifier = Modifier.height(10.dp))
 
                             Text(
-                                text = "কাস্টমার: ${receipt.customerName}",
+                                text = if (isBangla) "কাস্টমার: ${receipt.customerName}" else "Customer: ${receipt.customerName}",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF111827)
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             if (receipt.customerPhone.isNotEmpty()) {
                                 Text(
-                                    text = "মোবাইল: ${receipt.customerPhone}",
+                                    text = if (isBangla) "মোবাইল: ${receipt.customerPhone}" else "Phone: ${receipt.customerPhone}",
                                     fontSize = 12.sp,
-                                    color = Color(0xFF4B5563)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Breakdown Table Card
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFF9FAFB),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    // Row 1: Previous Balance
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(text = "পূর্বের বাকি:", fontSize = 13.sp, color = Color(0xFF4B5563))
+                                        Text(
+                                            text = if (isBangla) "পূর্বের জের:" else "Previous Balance:",
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         Text(
                                             text = BanglaUtils.formatTaka(receipt.previousBalance, isBangla = isBangla),
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = Color(0xFF111827)
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    // Row 2: Transaction Amount
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        val typeText = if (isCredit) "পাওনা যোগ (বাকি):" else "জমা গ্রহণ (পরিশোধ):"
-                                        Text(text = typeText, fontSize = 13.sp, color = Color(0xFF4B5563))
+                                        val typeText = if (isBangla) {
+                                            if (isCredit) "পাওনা যোগ:" else "জমা গ্রহণ:"
+                                        } else {
+                                            if (isCredit) "Credit Added:" else "Payment Received:"
+                                        }
+                                        Text(
+                                            text = typeText,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         Text(
                                             text = BanglaUtils.formatTaka(receipt.transactionAmount, isBangla = isBangla),
                                             fontSize = 15.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (isCredit) CreditGreen else PaymentRed
+                                            color = if (isCredit) colors.credit else colors.payment
                                         )
                                     }
 
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    HorizontalDivider(color = Color(0xFFE5E7EB))
+                                    HorizontalDivider(color = colors.divider)
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    // Row 3: Current Balance
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(text = "বর্তমান বাকি / জের:", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
+                                        Text(
+                                            text = if (isBangla) "বর্তমান জের:" else "Current Balance:",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                         Text(
                                             text = BanglaUtils.formatTaka(receipt.currentBalance, isBangla = isBangla),
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (receipt.currentBalance > 0) CreditGreen else Color(0xFF111827)
+                                            color = when {
+                                                receipt.currentBalance > 0 -> colors.credit
+                                                receipt.currentBalance < 0 -> colors.payment
+                                                else -> MaterialTheme.colorScheme.onSurface
+                                            }
                                         )
                                     }
 
                                     if (receipt.note.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
-                                            text = "বিবরণ: ${receipt.note}",
+                                            text = if (isBangla) "বিবরণ: ${receipt.note}" else "Note: ${receipt.note}",
                                             fontSize = 11.sp,
-                                            color = Color(0xFF6B7280)
+                                            color = colors.mutedText
                                         )
                                     }
                                 }
@@ -253,9 +283,9 @@ fun ReceiptDialog(
 
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "ধন্যবাদ! আবার আসবেন।",
+                                text = if (isBangla) "ধন্যবাদ! আবার আসবেন।" else "Thank you for your business!",
                                 fontSize = 12.sp,
-                                color = Color.Gray,
+                                color = colors.mutedText,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -265,38 +295,66 @@ fun ReceiptDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Actions Grid
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // PDF Share
                     Button(
                         onClick = {
+                            if (isGeneratingPdf) return@Button
+                            isGeneratingPdf = true
                             scope.launch {
                                 val pdfFile = withContext(Dispatchers.IO) {
-                                    ReceiptPdfGenerator.generateReceiptPdf(context, receipt)
+                                    ReceiptPdfGenerator.generateReceiptPdf(context, receipt, isBangla)
                                 }
+                                isGeneratingPdf = false
                                 if (pdfFile != null) {
-                                    ReceiptPdfGenerator.shareReceiptFile(context, pdfFile, receipt.customerName)
+                                    val shared = ReceiptPdfGenerator.shareReceiptFile(context, pdfFile, receipt.customerName, isBangla)
+                                    if (!shared) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "রসিদ শেয়ার করা যায়নি" else "Could not share receipt",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "PDF তৈরি করা যায়নি" else "Failed to generate PDF",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
+                        enabled = !isGeneratingPdf,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("share_pdf_button"),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        if (isGeneratingPdf) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isBangla) "PDF রসিদ" else "PDF Slip", fontSize = 13.sp)
                     }
 
-                    // SMS Share
                     OutlinedButton(
                         onClick = {
-                            val smsText = "প্রিয় ${receipt.customerName}, আপনার ${receipt.businessName}-এ ${if (isCredit) "বাকি যোগ" else "জমা"} হয়েছে ৳${receipt.transactionAmount}। বর্তমান বাকি: ৳${receipt.currentBalance}। ধন্যবাদ।"
+                            val amountText = BanglaUtils.formatTaka(receipt.transactionAmount, isBangla = isBangla)
+                            val balanceText = BanglaUtils.formatBalanceForMessage(receipt.currentBalance, isBangla)
+                            val smsText = if (isBangla) {
+                                "প্রিয় ${receipt.customerName}, ${receipt.businessName}-এ আপনার ${if (isCredit) "পাওনা যোগ" else "জমা"} হয়েছে $amountText। বর্তমান অবস্থা: $balanceText। ধন্যবাদ।"
+                            } else {
+                                "Dear ${receipt.customerName}, a ${if (isCredit) "credit" else "payment"} of $amountText was recorded at ${receipt.businessName}. Current status: $balanceText. Thank you."
+                            }
                             val cleanPhone = SecurityUtils.sanitizePhoneForUri(receipt.customerPhone)
                             val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = Uri.fromParts("smsto", cleanPhone, null)
@@ -305,12 +363,24 @@ fun ReceiptDialog(
                             try {
                                 context.startActivity(smsIntent)
                             } catch (_: Exception) {
-                                // Fallback general share
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, smsText)
+                                try {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, smsText)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            shareIntent,
+                                            if (isBangla) "শেয়ার করুন" else "Share"
+                                        )
+                                    )
+                                } catch (_: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "শেয়ার অ্যাপ পাওয়া যায়নি" else "No app available to share",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "শেয়ার করুন"))
                             }
                         },
                         modifier = Modifier
@@ -319,7 +389,7 @@ fun ReceiptDialog(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isBangla) "এসএমএস" else "SMS", fontSize = 13.sp)
                     }
                 }

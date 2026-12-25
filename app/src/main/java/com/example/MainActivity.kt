@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleNotificationIntent(intent)
 
         setContent {
             val themeMode by mainViewModel.themeMode.collectAsStateWithLifecycle()
@@ -49,6 +51,20 @@ class MainActivity : ComponentActivity() {
             TallyKhataTheme(darkTheme = isDark) {
                 TallyApp(viewModel = mainViewModel)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val customerId = intent?.getLongExtra("navigate_customer_id", -1L) ?: -1L
+        if (customerId > 0L) {
+            mainViewModel.setPendingCustomerNavigation(customerId)
+            intent?.removeExtra("navigate_customer_id")
         }
     }
 

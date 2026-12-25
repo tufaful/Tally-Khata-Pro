@@ -1,8 +1,12 @@
 package com.example.ui.customer
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
+import com.example.domain.scheduler.ReminderNotificationScheduler
 import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
@@ -127,8 +134,10 @@ fun CustomerDetailScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Column {
                         Text(
@@ -154,15 +163,27 @@ fun CustomerDetailScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = if (isBangla) "ফিরে যান" else "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 },
                 actions = {
                     IconButton(onClick = { showEditDialog = true }) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit Customer", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = if (isBangla) "কাস্টমার সম্পাদনা" else "Edit Customer",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     IconButton(onClick = { showDeleteConfirm = true }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete Customer", tint = colors.payment)
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = if (isBangla) "কাস্টমার মুছে ফেলুন" else "Delete Customer",
+                            tint = MaterialTheme.colorScheme.error
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -316,19 +337,36 @@ fun CustomerDetailScreen(
                             onClick = {
                                 val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
                                 if (cleanPhone.isNotEmpty()) {
-                                    val smsBody = "প্রিয় ${customer.name}, ${businessName}-এ আপনার বর্তমান বাকি ৳${customer.currentBalance}। অনুগ্রহ করে পরিশোধ করুন। ধন্যবাদ।"
+                                    val balanceSummary = BanglaUtils.formatBalanceForMessage(customer.currentBalance, isBangla)
+                                    val smsBody = if (isBangla) {
+                                        "প্রিয় ${customer.name}, ${businessName}-এ আপনার $balanceSummary। ধন্যবাদ।"
+                                    } else {
+                                        "Dear ${customer.name}, your account at $businessName shows $balanceSummary. Thank you."
+                                    }
                                     val smsIntent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", cleanPhone, null)).apply {
                                         putExtra("sms_body", smsBody)
                                     }
                                     try {
                                         context.startActivity(smsIntent)
                                     } catch (_: Exception) {
-                                        // Fallback general share
-                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, smsBody)
+                                        try {
+                                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, smsBody)
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(
+                                                    sendIntent,
+                                                    if (isBangla) "শেয়ার করুন" else "Share"
+                                                )
+                                            )
+                                        } catch (_: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                if (isBangla) "এসএমএস বা শেয়ার অ্যাপ পাওয়া যায়নি" else "No SMS or share app available",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
                                         }
-                                        context.startActivity(Intent.createChooser(sendIntent, "শেয়ার করুন"))
                                     }
                                 } else {
                                     Toast.makeText(
@@ -358,12 +396,32 @@ fun CustomerDetailScreen(
                             containerColor = colors.settledContainer,
                             testTag = "btn_share_customer",
                             onClick = {
-                                val shareText = "হিসাবের বিবরণ: ${customer.name}\n${businessName}\nবর্তমান বাকি: ৳${customer.currentBalance}\nমোট পাওনা: ৳${customer.totalCredit}\nমোট জমা: ৳${customer.totalPayment}"
+                                val balanceSummary = BanglaUtils.formatBalanceForMessage(customer.currentBalance, isBangla)
+                                val totalCreditFormatted = BanglaUtils.formatTaka(customer.totalCredit, isBangla = isBangla, showSymbol = true)
+                                val totalPaymentFormatted = BanglaUtils.formatTaka(customer.totalPayment, isBangla = isBangla, showSymbol = true)
+                                val shareText = if (isBangla) {
+                                    "হিসাবের বিবরণ: ${customer.name}\n${businessName}\n$balanceSummary\nমোট পাওনা: $totalCreditFormatted\nমোট জমা: $totalPaymentFormatted"
+                                } else {
+                                    "Account Summary: ${customer.name}\n${businessName}\nBalance: $balanceSummary\nTotal Credit: $totalCreditFormatted\nTotal Payment: $totalPaymentFormatted"
+                                }
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_TEXT, shareText)
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "শেয়ার করুন"))
+                                try {
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            sendIntent,
+                                            if (isBangla) "শেয়ার করুন" else "Share"
+                                        )
+                                    )
+                                } catch (_: Exception) {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "শেয়ার করার অ্যাপ পাওয়া যায়নি" else "No app available to share",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -557,6 +615,13 @@ fun CustomerDetailScreen(
                         label = { Text(if (isBangla) "ঠিকানা" else "Address") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = editNotes,
+                        onValueChange = { editNotes = it },
+                        label = { Text(if (isBangla) "মন্তব্য" else "Notes") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 3
+                    )
                 }
             },
             confirmButton = {
@@ -623,15 +688,42 @@ fun CustomerDetailScreen(
 
     // Add Reminder Dialog
     if (showReminderDialog) {
-        var reminderNote by remember { mutableStateOf("বাকি টাকার তাগাদা") }
+        var reminderNote by remember(isBangla) {
+            mutableStateOf(if (isBangla) "বাকি টাকার তাগাদা" else "Payment reminder")
+        }
         var reminderDays by remember { mutableStateOf(3) }
+
+        val saveReminderWithToast: (Boolean) -> Unit = { hasPermission ->
+            val futureTime = System.currentTimeMillis() + (reminderDays * 86400000L)
+            onAddReminder(customer.id, futureTime, reminderNote.trim())
+            showReminderDialog = false
+            Toast.makeText(
+                context,
+                when {
+                    !hasPermission && isBangla -> "রিমাইন্ডার সেট হয়েছে। নোটিফিকেশন চালু না থাকায় অ্যালার্ট দেখানো হবে না।"
+                    !hasPermission -> "Reminder saved. Notifications are disabled so no alert will appear."
+                    isBangla -> "তাগাদা রিমাইন্ডার সেট করা হয়েছে"
+                    else -> "Reminder set successfully"
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        val notificationPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            saveReminderWithToast(granted)
+        }
 
         AlertDialog(
             onDismissRequest = { showReminderDialog = false },
             title = { Text(if (isBangla) "তাগাদা রিমাইন্ডার সেট করুন" else "Set Reminder") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(text = "কাস্টমার: ${customer.name}", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (isBangla) "কাস্টমার: ${customer.name}" else "Customer: ${customer.name}",
+                        fontWeight = FontWeight.SemiBold
+                    )
                     OutlinedTextField(
                         value = reminderNote,
                         onValueChange = { reminderNote = it },
@@ -643,16 +735,21 @@ fun CustomerDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(1, 3, 7, 15).forEach { d ->
+                            val isSelected = reminderDays == d
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (reminderDays == d) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.clickable { reminderDays = d }
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { reminderDays = d }
                             ) {
                                 Text(
-                                    text = if (isBangla) "$d দিন পর" else "$d Days",
+                                    text = if (isBangla) "${BanglaUtils.toBanglaDigits(d.toLong())} দিন" else "${d}d",
                                     fontSize = 12.sp,
-                                    color = if (reminderDays == d) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                                 )
                             }
                         }
@@ -662,9 +759,13 @@ fun CustomerDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val futureTime = System.currentTimeMillis() + (reminderDays * 86400000L)
-                        onAddReminder(customer.id, futureTime, reminderNote.trim())
-                        showReminderDialog = false
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !ReminderNotificationScheduler.hasNotificationPermission(context)
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            saveReminderWithToast(true)
+                        }
                     }
                 ) {
                     Text(if (isBangla) "সেট করুন" else "Set Reminder")

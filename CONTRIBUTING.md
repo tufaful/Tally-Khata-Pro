@@ -13,14 +13,15 @@ Thank you for your interest in contributing to **TallyKhata Pro**!
 
 ## Development Guidelines
 
-- Follow standard Kotlin and Jetpack Compose Material 3 conventions using `MaterialTheme.colorScheme` and `TallyTheme.colors` instead of hardcoded colors.
+- Follow standard Kotlin and Jetpack Compose Material 3 conventions using `MaterialTheme.colorScheme` and `TallyTheme.colors` (including `onCredit`/`onPayment` for accessible dark-mode contrast) instead of hardcoded colors.
 - Keep UI labels cleanly separated by selected language (Bangla or English) using the bundled Hind Siliguri typography.
+- Avoid unsafe non-null assertions (`!!`) and surface actionable feedback (such as a `Toast`) instead of silently swallowing user-facing errors.
 - Keep all business data strictly offline and privacy-first; never add trackers or hardcode secrets.
 - Update or add unit tests when changing business logic or security helpers.
 - Verify the project builds and unit tests pass before opening a pull request:
   ```bash
   ./gradlew assembleDebug
-  ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.VoiceTransactionParserUnitTest" --tests "com.example.ExampleUnitTest"
+  ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.VoiceTransactionParserUnitTest" --tests "com.example.ExampleUnitTest" --tests "com.example.EditTransactionTest"
   ```
 
 ## Submitting a Pull Request

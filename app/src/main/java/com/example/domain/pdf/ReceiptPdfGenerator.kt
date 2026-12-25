@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.domain.model.ReceiptData
 import com.example.domain.model.TransactionType
@@ -20,7 +22,11 @@ object ReceiptPdfGenerator {
 
     private const val TEMP_FILE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
-    fun generateReceiptPdf(context: Context, receipt: ReceiptData): File? {
+    fun generateReceiptPdf(
+        context: Context,
+        receipt: ReceiptData,
+        isBangla: Boolean = true
+    ): File? {
         val pdfDocument = PdfDocument()
         return try {
             // Standard receipt slip dimension: 400 pt width x 600 pt height
@@ -28,7 +34,7 @@ object ReceiptPdfGenerator {
             val page = pdfDocument.startPage(pageInfo)
             val canvas: Canvas = page.canvas
 
-            drawReceiptOnCanvas(canvas, receipt)
+            drawReceiptOnCanvas(canvas, receipt, isBangla)
 
             pdfDocument.finishPage(page)
 
@@ -54,14 +60,14 @@ object ReceiptPdfGenerator {
         }
     }
 
-    private fun drawReceiptOnCanvas(canvas: Canvas, receipt: ReceiptData) {
+    private fun drawReceiptOnCanvas(canvas: Canvas, receipt: ReceiptData, isBangla: Boolean) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
 
         // Background
         canvas.drawColor(Color.WHITE)
 
-        // Header Sleek Teal banner
+        // Header Emerald Teal banner
         paint.color = Color.parseColor("#006A60")
         paint.style = Paint.Style.FILL
         canvas.drawRect(0f, 0f, 400f, 90f, paint)
@@ -71,12 +77,17 @@ object ReceiptPdfGenerator {
         paint.textSize = 20f
         paint.typeface = boldTypeface
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(receipt.businessName.take(40), 200f, 40f, paint)
+        canvas.drawText(fitText(receipt.businessName, paint, 360f), 200f, 40f, paint)
 
         // Tagline / Khata
         paint.textSize = 12f
         paint.typeface = Typeface.DEFAULT
-        canvas.drawText("টালি খাতা রসিদ — ${receipt.khataName.take(35)}", 200f, 65f, paint)
+        val tagline = if (isBangla) {
+            "টালি খাতা রসিদ — ${receipt.khataName}"
+        } else {
+            "Ledger Receipt — ${receipt.khataName}"
+        }
+        canvas.drawText(fitText(tagline, paint, 360f), 200f, 65f, paint)
 
         // Receipt Meta info box
         paint.color = Color.parseColor("#374151")
@@ -84,9 +95,11 @@ object ReceiptPdfGenerator {
         paint.textSize = 11f
 
         var y = 120f
-        canvas.drawText("রসিদ নং: ${receipt.receiptNo}", 30f, y, paint)
+        val rLabel = if (isBangla) "রসিদ নং" else "Receipt No"
+        canvas.drawText(fitText("$rLabel: ${receipt.receiptNo}", paint, 155f), 30f, y, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("তারিখ: ${receipt.dateString}, ${receipt.timeString}", 370f, y, paint)
+        val dLabel = if (isBangla) "তারিখ" else "Date"
+        canvas.drawText(fitText("$dLabel: ${receipt.dateString}, ${receipt.timeString}", paint, 175f), 370f, y, paint)
 
         // Divider
         y += 15f
@@ -100,14 +113,16 @@ object ReceiptPdfGenerator {
         paint.textAlign = Paint.Align.LEFT
         paint.textSize = 14f
         paint.typeface = boldTypeface
-        canvas.drawText("কাস্টমার: ${receipt.customerName.take(45)}", 30f, y, paint)
+        val cLabel = if (isBangla) "কাস্টমার" else "Customer"
+        canvas.drawText(fitText("$cLabel: ${receipt.customerName}", paint, 340f), 30f, y, paint)
 
         if (receipt.customerPhone.isNotEmpty()) {
             y += 20f
             paint.textSize = 12f
             paint.typeface = Typeface.DEFAULT
             paint.color = Color.parseColor("#4B5563")
-            canvas.drawText("মোবাইল: ${receipt.customerPhone.take(25)}", 30f, y, paint)
+            val pLabel = if (isBangla) "মোবাইল" else "Phone"
+            canvas.drawText(fitText("$pLabel: ${receipt.customerPhone}", paint, 340f), 30f, y, paint)
         }
 
         // Details Box
@@ -127,22 +142,26 @@ object ReceiptPdfGenerator {
         paint.color = Color.parseColor("#4B5563")
         paint.textSize = 12f
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("পূর্বের বাকি:", 45f, rowY, paint)
+        canvas.drawText(if (isBangla) "পূর্বের জের:" else "Previous Balance:", 45f, rowY, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(BanglaUtils.formatTaka(receipt.previousBalance), 355f, rowY, paint)
+        canvas.drawText(BanglaUtils.formatTaka(receipt.previousBalance, isBangla = isBangla), 355f, rowY, paint)
 
         // Row: Transaction Type & Amount
         rowY += 40f
         paint.textAlign = Paint.Align.LEFT
         val isCredit = receipt.transactionType == TransactionType.CREDIT
-        val typeTitle = if (isCredit) "পাওনা যোগ (বাকি বিক্রি):" else "জমা গ্রহণ (পরিশোধ):"
+        val typeTitle = if (isCredit) {
+            if (isBangla) "পাওনা যোগ:" else "Credit Added:"
+        } else {
+            if (isBangla) "জমা গ্রহণ:" else "Payment Received:"
+        }
         canvas.drawText(typeTitle, 45f, rowY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 14f
         paint.typeface = boldTypeface
-        paint.color = if (isCredit) Color.parseColor("#00796B") else Color.parseColor("#C62828")
-        canvas.drawText(BanglaUtils.formatTaka(receipt.transactionAmount), 355f, rowY, paint)
+        paint.color = if (isCredit) Color.parseColor("#006A60") else Color.parseColor("#B91C1C")
+        canvas.drawText(BanglaUtils.formatTaka(receipt.transactionAmount, isBangla = isBangla), 355f, rowY, paint)
 
         // Line
         rowY += 25f
@@ -156,12 +175,16 @@ object ReceiptPdfGenerator {
         paint.textSize = 14f
         paint.color = Color.parseColor("#0F172A")
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("বর্তমান জের / বাকি:", 45f, rowY, paint)
+        canvas.drawText(if (isBangla) "বর্তমান জের:" else "Current Balance:", 45f, rowY, paint)
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 16f
-        val balanceColor = if (receipt.currentBalance > 0) Color.parseColor("#00796B") else Color.parseColor("#0F172A")
+        val balanceColor = when {
+            receipt.currentBalance > 0 -> Color.parseColor("#006A60")
+            receipt.currentBalance < 0 -> Color.parseColor("#B91C1C")
+            else -> Color.parseColor("#0F172A")
+        }
         paint.color = balanceColor
-        canvas.drawText(BanglaUtils.formatTaka(receipt.currentBalance), 355f, rowY, paint)
+        canvas.drawText(BanglaUtils.formatTaka(receipt.currentBalance, isBangla = isBangla), 355f, rowY, paint)
 
         if (receipt.note.isNotEmpty()) {
             rowY += 40f
@@ -169,7 +192,8 @@ object ReceiptPdfGenerator {
             paint.textSize = 11f
             paint.color = Color.parseColor("#6B7280")
             paint.textAlign = Paint.Align.LEFT
-            canvas.drawText("বিবরণ: ${receipt.note.take(55)}", 45f, rowY, paint)
+            val nLabel = if (isBangla) "বিবরণ" else "Note"
+            canvas.drawText(fitText("$nLabel: ${receipt.note}", paint, 310f), 45f, rowY, paint)
         }
 
         // Footer Thank you note
@@ -177,15 +201,36 @@ object ReceiptPdfGenerator {
         paint.color = Color.parseColor("#9CA3AF")
         paint.textSize = 11f
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("ধন্যবাদ! আবার আসবেন।", 200f, footerY, paint)
+        canvas.drawText(
+            if (isBangla) "ধন্যবাদ! আবার আসবেন।" else "Thank you for your business!",
+            200f,
+            footerY,
+            paint
+        )
         paint.textSize = 9f
-        canvas.drawText("জেনারেটেড বাই টালি খাতা প্রো (Tally Khata Pro)", 200f, footerY + 20f, paint)
+        canvas.drawText(
+            if (isBangla) "টালি খাতা প্রো দ্বারা তৈরি" else "Generated by Tally Khata Pro",
+            200f,
+            footerY + 20f,
+            paint
+        )
     }
 
-    fun shareReceiptFile(context: Context, file: File, customerName: String) {
-        try {
+    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
+        if (maxWidth <= 0f) return ""
+        val tp = TextPaint(paint)
+        return TextUtils.ellipsize(text, tp, maxWidth, TextUtils.TruncateAt.END).toString()
+    }
+
+    fun shareReceiptFile(
+        context: Context,
+        file: File,
+        customerName: String,
+        isBangla: Boolean = true
+    ): Boolean {
+        return try {
             val receiptsDir = File(context.cacheDir, "receipts")
-            if (!SecurityUtils.isFileInsideDirectory(file, receiptsDir)) return
+            if (!SecurityUtils.isFileInsideDirectory(file, receiptsDir)) return false
 
             val uri: Uri = FileProvider.getUriForFile(
                 context,
@@ -195,14 +240,27 @@ object ReceiptPdfGenerator {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "টালি খাতা রসিদ — $customerName")
-                putExtra(Intent.EXTRA_TEXT, "প্রিয় $customerName, আপনার টালি খাতা লেনদেনের ডিজিটাল রসিদ সংযুক্ত করা হলো।")
+                putExtra(
+                    Intent.EXTRA_SUBJECT,
+                    if (isBangla) "টালি খাতা রসিদ — $customerName" else "Ledger Receipt — $customerName"
+                )
+                putExtra(
+                    Intent.EXTRA_TEXT,
+                    if (isBangla) "প্রিয় $customerName, আপনার লেনদেনের ডিজিটাল রসিদ সংযুক্ত করা হলো।"
+                    else "Dear $customerName, please find your digital transaction receipt attached."
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            val chooser = Intent.createChooser(intent, "রসিদ পাঠান")
+            val chooser = Intent.createChooser(
+                intent,
+                if (isBangla) "রসিদ পাঠান" else "Share Receipt"
+            )
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
-        } catch (_: Exception) { }
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun cleanupOldCacheFiles(dir: File) {

@@ -103,7 +103,10 @@ fun KhataManagementDialog(
                         fontWeight = FontWeight.Bold
                     )
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isBangla) "বন্ধ করুন" else "Close"
+                        )
                     }
                 }
 
@@ -147,13 +150,13 @@ fun KhataManagementDialog(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(CircleShape)
-                                            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = 0.2f)),
+                                            .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             Icons.Default.Book,
                                             contentDescription = null,
-                                            tint = if (isSelected) Color.White else Color.Gray,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -181,38 +184,35 @@ fun KhataManagementDialog(
                                     if (isSelected) {
                                         Icon(
                                             Icons.Default.Check,
-                                            contentDescription = "Active",
+                                            contentDescription = if (isBangla) "সক্রিয়" else "Active",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
                                     }
 
                                     IconButton(
                                         onClick = {
                                             khataToRename = khata
                                             renameInput = khata.name
-                                        },
-                                        modifier = Modifier.size(28.dp)
+                                        }
                                     ) {
                                         Icon(
                                             Icons.Default.Edit,
-                                            contentDescription = "Edit",
-                                            tint = Color.Gray,
-                                            modifier = Modifier.size(16.dp)
+                                            contentDescription = if (isBangla) "নাম পরিবর্তন" else "Edit",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
 
                                     if (khatas.size > 1) {
                                         IconButton(
-                                            onClick = { khataToDelete = khata },
-                                            modifier = Modifier.size(28.dp)
+                                            onClick = { khataToDelete = khata }
                                         ) {
                                             Icon(
                                                 Icons.Default.Delete,
-                                                contentDescription = "Delete",
-                                                tint = Color.Red.copy(alpha = 0.7f),
-                                                modifier = Modifier.size(16.dp)
+                                                contentDescription = if (isBangla) "মুছে ফেলুন" else "Delete",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }

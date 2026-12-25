@@ -88,3 +88,43 @@ data class ChartBarData(
     val timestamp: Long = 0L,
     val isToday: Boolean = false
 )
+
+data class ReportPdfRow(
+    val dateString: String,
+    val customerName: String,
+    val type: TransactionType,
+    val amount: Long,
+    val note: String
+)
+
+data class ReportPdfData(
+    val businessName: String,
+    val khataName: String,
+    val periodLabel: String,
+    val generatedAt: String,
+    val totalCredit: Long,
+    val totalPayment: Long,
+    val netBalance: Long,
+    val totalTransactions: Int,
+    val rows: List<ReportPdfRow>
+)
+
+object TransactionCategories {
+    val creditBn = listOf("বাকি বিক্রি", "মালামাল", "কিস্তি পাওনা", "পূর্বের বাকি", "অন্যান্য")
+    val paymentBn = listOf("নগদ জমা", "বিকাশ/নগদ", "ব্যাংক চেক", "পরিশোধ", "অন্যান্য")
+    val creditEn = listOf("Credit Sale", "Goods", "Installment", "Previous Due", "Other")
+    val paymentEn = listOf("Cash Payment", "Mobile Wallet", "Bank Check", "Settlement", "Other")
+
+    fun forType(type: TransactionType, isBangla: Boolean): List<String> = when {
+        type == TransactionType.CREDIT && isBangla -> creditBn
+        type == TransactionType.CREDIT && !isBangla -> creditEn
+        type == TransactionType.PAYMENT && isBangla -> paymentBn
+        else -> paymentEn
+    }
+
+    fun defaultFor(type: TransactionType, isBangla: Boolean): String = forType(type, isBangla).first()
+
+    fun isPaymentCategory(cat: String): Boolean = cat in paymentBn || cat in paymentEn
+    fun isCreditCategory(cat: String): Boolean = cat in creditBn || cat in creditEn
+}
+

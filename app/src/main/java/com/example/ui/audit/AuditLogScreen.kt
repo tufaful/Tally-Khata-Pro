@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,8 +52,10 @@ fun AuditLogScreen(
     val colors = TallyTheme.colors
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         if (isBangla) "অ্যাক্টিভিটি লগ" else "Audit Logs",
@@ -64,7 +67,7 @@ fun AuditLogScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = if (isBangla) "পেছনে" else "Back",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -121,7 +124,7 @@ fun AuditLogScreen(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${log.action} • ${log.entityType}",
+                                            text = formatAuditActionTitle(log.action, isBangla),
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -154,4 +157,23 @@ fun AuditLogScreen(
             }
         }
     }
+}
+
+private fun formatAuditActionTitle(action: String, isBangla: Boolean): String = when (action) {
+    "KHATA_CREATED" -> if (isBangla) "নতুন খাতা তৈরি" else "Ledger Created"
+    "KHATA_UPDATED" -> if (isBangla) "খাতা আপডেট" else "Ledger Updated"
+    "KHATA_DELETED" -> if (isBangla) "খাতা মুছে ফেলা" else "Ledger Deleted"
+    "CUSTOMER_CREATED" -> if (isBangla) "নতুন কাস্টমার" else "Customer Added"
+    "CUSTOMER_UPDATED" -> if (isBangla) "কাস্টমার আপডেট" else "Customer Updated"
+    "CUSTOMER_DELETED" -> if (isBangla) "কাস্টমার ট্র্যাশে পাঠানো" else "Customer Moved to Trash"
+    "CUSTOMER_RESTORED" -> if (isBangla) "কাস্টমার পুনরুদ্ধার" else "Customer Restored"
+    "TRANSACTION_ADDED" -> if (isBangla) "নতুন লেনদেন" else "Transaction Added"
+    "TRANSACTION_EDITED" -> if (isBangla) "লেনদেন পরিবর্তন" else "Transaction Edited"
+    "TRANSACTION_DELETED" -> if (isBangla) "লেনদেন ট্র্যাশে পাঠানো" else "Transaction Moved to Trash"
+    "TRANSACTION_RESTORED" -> if (isBangla) "লেনদেন পুনরুদ্ধার" else "Transaction Restored"
+    "TRASH_EMPTIED" -> if (isBangla) "রিসাইকেল বিন খালি" else "Recycle Bin Emptied"
+    "DATA_CLEARED" -> if (isBangla) "সকল ডেটা মোছা হয়েছে" else "All Data Cleared"
+    "RESTORE_MERGE" -> if (isBangla) "ব্যাকআপ মার্জ রিস্টোর" else "Backup Merge Restored"
+    "RESTORE_FULL" -> if (isBangla) "ব্যাকআপ সম্পূর্ণ রিস্টোর" else "Backup Full Restored"
+    else -> action.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
 }

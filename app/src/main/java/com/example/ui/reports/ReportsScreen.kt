@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,18 +49,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.csv.CsvExportHelper
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.ChartBarData
-import com.example.domain.model.ReceiptData
+import com.example.domain.model.ReportPdfData
+import com.example.domain.model.ReportPdfRow
 import com.example.domain.model.ReportPeriod
 import com.example.domain.model.TransactionType
-import com.example.domain.pdf.ReceiptPdfGenerator
+import com.example.domain.pdf.ReportPdfGenerator
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
@@ -99,6 +106,8 @@ fun ReportsScreen(
     val colors = TallyTheme.colors
     var selectedPeriod by remember { mutableStateOf(ReportPeriod.THIS_MONTH) }
     var selectedAnalyticsIndex by remember { mutableStateOf<Int?>(null) }
+    var isExportingCsv by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
 
     val customerMap = remember(customers) { customers.associateBy { it.id } }
 
@@ -112,7 +121,9 @@ fun ReportsScreen(
             }.timeInMillis
 
             ReportPeriod.THIS_WEEK -> Calendar.getInstance().apply {
-                set(Calendar.DAY_OF_WEEK, Calendar.SATURDAY)
+                val dayOfWeek = get(Calendar.DAY_OF_WEEK)
+                val daysSinceSaturday = (dayOfWeek - Calendar.SATURDAY + 7) % 7
+                add(Calendar.DAY_OF_YEAR, -daysSinceSaturday)
                 set(Calendar.HOUR_OF_DAY, 0)
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
@@ -188,6 +199,7 @@ fun ReportsScreen(
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                             border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     selectedPeriod = period
@@ -201,7 +213,7 @@ fun ReportsScreen(
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                             )
                         }
                     }
@@ -495,12 +507,25 @@ fun ReportsScreen(
                                             label = "rep_payment_$idx"
                                         )
 
+                                        val barDesc = if (privacyMode) {
+                                            data.label
+                                        } else if (isBangla) {
+                                            "${data.label}: পাওনা ${BanglaUtils.formatTaka(data.creditAmount, true)}, জমা ${BanglaUtils.formatTaka(data.paymentAmount, true)}"
+                                        } else {
+                                            "${data.label}: Credit ${BanglaUtils.formatTaka(data.creditAmount, false)}, Payment ${BanglaUtils.formatTaka(data.paymentAmount, false)}"
+                                        }
+                                        val isDenseChart = periodChartData.size >= 10
+                                        val barWidth = if (isDenseChart) 5.dp else 7.dp
+
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                                                .semantics(mergeDescendants = true) {
+                                                    contentDescription = barDesc
+                                                }
                                                 .clickable {
                                                     selectedAnalyticsIndex = if (isSelected) null else idx
                                                 }
@@ -515,13 +540,13 @@ fun ReportsScreen(
                                             ) {
                                                 if (data.creditAmount > 0L || data.paymentAmount > 0L) {
                                                     Row(
-                                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(if (isDenseChart) 1.dp else 2.dp),
                                                         verticalAlignment = Alignment.Bottom
                                                     ) {
                                                         if (data.creditAmount > 0L) {
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .width(7.dp)
+                                                                    .width(barWidth)
                                                                     .height(animCredit)
                                                                     .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
                                                                     .background(colors.credit)
@@ -530,7 +555,7 @@ fun ReportsScreen(
                                                         if (data.paymentAmount > 0L) {
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .width(7.dp)
+                                                                    .width(barWidth)
                                                                     .height(animPayment)
                                                                     .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
                                                                     .background(colors.payment)
@@ -544,11 +569,12 @@ fun ReportsScreen(
                                             Text(
                                                 text = data.label,
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = 9.sp,
+                                                    fontSize = if (isDenseChart) 8.sp else 9.sp,
                                                     fontWeight = if (data.isToday || isSelected) FontWeight.Bold else FontWeight.Normal
                                                 ),
                                                 color = if (data.isToday) MaterialTheme.colorScheme.primary else colors.mutedText,
-                                                maxLines = 1
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -567,20 +593,47 @@ fun ReportsScreen(
                 ) {
                     Button(
                         onClick = {
+                            if (isExportingCsv) return@Button
+                            if (filteredTxns.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    if (isBangla) "এক্সপোর্ট করার মতো কোনো লেনদেন নেই" else "No transactions to export",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@Button
+                            }
+                            isExportingCsv = true
                             scope.launch {
                                 val csvFile = withContext(Dispatchers.IO) {
                                     CsvExportHelper.generateTransactionReportCsv(
                                         context = context,
                                         khataName = khataName,
                                         customersMap = customerMap,
-                                        transactions = filteredTxns
+                                        transactions = filteredTxns,
+                                        isBangla = isBangla
                                     )
                                 }
+                                isExportingCsv = false
                                 if (csvFile != null) {
-                                    CsvExportHelper.shareCsvFile(context, csvFile, "টালি খাতা রিপোর্ট ($khataName)")
+                                    val title = if (isBangla) "টালি খাতা রিপোর্ট ($khataName)" else "Tally Khata Report ($khataName)"
+                                    val shared = CsvExportHelper.shareCsvFile(context, csvFile, title, isBangla)
+                                    if (!shared) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "CSV শেয়ার করা যায়নি" else "Could not share CSV file",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "CSV ফাইল তৈরি করা যায়নি" else "Failed to generate CSV",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
+                        enabled = !isExportingCsv,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -588,38 +641,77 @@ fun ReportsScreen(
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (isExportingCsv) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isBangla) "CSV এক্সপোর্ট" else "Export CSV", maxLines = 1)
                     }
 
                     OutlinedButton(
                         onClick = {
-                            if (filteredTxns.isNotEmpty()) {
-                                val summaryReceipt = ReceiptData(
-                                    receiptNo = "REP-${System.currentTimeMillis().toString().takeLast(4)}",
-                                    businessName = businessName,
-                                    khataName = khataName,
-                                    customerName = "সকল কাস্টমার রিপোর্ট (${selectedPeriod.banglaLabel})",
-                                    customerPhone = "",
-                                    dateString = BanglaUtils.formatDate(System.currentTimeMillis(), isBangla),
-                                    timeString = BanglaUtils.formatTime(System.currentTimeMillis(), isBangla),
-                                    previousBalance = periodPayment,
-                                    transactionAmount = periodCredit,
-                                    transactionType = TransactionType.CREDIT,
-                                    currentBalance = netBalance,
-                                    note = "মোট লেনদেন সংখ্যা: ${filteredTxns.size}"
+                            if (isExportingPdf) return@OutlinedButton
+                            if (filteredTxns.isEmpty()) {
+                                Toast.makeText(
+                                    context,
+                                    if (isBangla) "PDF তৈরির মতো কোনো লেনদেন নেই" else "No transactions to export",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@OutlinedButton
+                            }
+                            isExportingPdf = true
+                            val reportRows = filteredTxns.map { txn ->
+                                ReportPdfRow(
+                                    dateString = BanglaUtils.formatDate(txn.date, isBangla = isBangla),
+                                    customerName = customerMap[txn.customerId]?.name
+                                        ?: if (isBangla) "কাস্টমার" else "Customer",
+                                    type = TransactionType.fromString(txn.type),
+                                    amount = txn.amount,
+                                    note = txn.note
                                 )
-                                scope.launch {
-                                    val file = withContext(Dispatchers.IO) {
-                                        ReceiptPdfGenerator.generateReceiptPdf(context, summaryReceipt)
+                            }
+                            val reportData = ReportPdfData(
+                                businessName = businessName,
+                                khataName = khataName,
+                                periodLabel = if (isBangla) selectedPeriod.banglaLabel else selectedPeriod.englishLabel,
+                                generatedAt = BanglaUtils.formatDateTime(System.currentTimeMillis(), isBangla = isBangla),
+                                totalCredit = periodCredit,
+                                totalPayment = periodPayment,
+                                netBalance = netBalance,
+                                totalTransactions = filteredTxns.size,
+                                rows = reportRows
+                            )
+                            scope.launch {
+                                val file = withContext(Dispatchers.IO) {
+                                    ReportPdfGenerator.generateReportPdf(context, reportData, isBangla)
+                                }
+                                isExportingPdf = false
+                                if (file != null) {
+                                    val title = if (isBangla) "রিপোর্ট - $khataName" else "Report - $khataName"
+                                    val shared = ReportPdfGenerator.shareReportFile(context, file, title, isBangla)
+                                    if (!shared) {
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "PDF শেয়ার করা যায়নি" else "Could not share PDF report",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
-                                    if (file != null) {
-                                        ReceiptPdfGenerator.shareReceiptFile(context, file, businessName)
-                                    }
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) "PDF রিপোর্ট তৈরি করা যায়নি" else "Failed to generate PDF report",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             }
                         },
+                        enabled = !isExportingPdf,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -627,7 +719,14 @@ fun ReportsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (isExportingPdf) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(if (isBangla) "PDF রিপোর্ট" else "PDF Report", maxLines = 1)
                     }
@@ -656,31 +755,37 @@ fun ReportsScreen(
                     }
                 }
             } else {
-                item {
+                itemsIndexed(filteredTxns, key = { _, txn -> txn.id }) { index, txn ->
+                    val customer = customerMap[txn.customerId]
+                    val isFirst = index == 0
+                    val isLast = index == filteredTxns.lastIndex
+                    val shape = when {
+                        isFirst && isLast -> RoundedCornerShape(16.dp)
+                        isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                        isLast -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                        else -> RoundedCornerShape(0.dp)
+                    }
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = shape,
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = if (isFirst || isLast) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            filteredTxns.forEachIndexed { index, txn ->
-                                val customer = customerMap[txn.customerId]
-                                TransactionRow(
-                                    transaction = txn,
-                                    customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer",
-                                    isPrivacyMode = privacyMode,
-                                    isBangla = isBangla,
-                                    onClick = { onTransactionClick(txn) },
-                                    asCard = false
+                            TransactionRow(
+                                transaction = txn,
+                                customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer",
+                                isPrivacyMode = privacyMode,
+                                isBangla = isBangla,
+                                onClick = { onTransactionClick(txn) },
+                                asCard = false
+                            )
+                            if (!isLast) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                 )
-                                if (index < filteredTxns.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 14.dp),
-                                        thickness = 1.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                                    )
-                                }
                             }
                         }
                     }
@@ -704,11 +809,11 @@ private fun generatePeriodChartData(
     return when (period) {
         ReportPeriod.TODAY -> {
             val labels = arrayOf(
+                if (isBangla) "ভোর" else "Dawn",
                 if (isBangla) "সকাল" else "Morn",
                 if (isBangla) "দুপুর" else "Noon",
                 if (isBangla) "বিকাল" else "Eve",
-                if (isBangla) "রাত" else "Night",
-                if (isBangla) "ভোর" else "Dawn"
+                if (isBangla) "রাত" else "Night"
             )
             val credits = LongArray(5)
             val payments = LongArray(5)
@@ -716,10 +821,10 @@ private fun generatePeriodChartData(
                 cal.timeInMillis = t.date
                 val hour = cal.get(Calendar.HOUR_OF_DAY)
                 val bucket = when {
-                    hour in 6 until 12 -> 0
-                    hour in 12 until 16 -> 1
-                    hour in 16 until 19 -> 2
-                    hour >= 19 -> 3
+                    hour < 6 -> 0
+                    hour in 6 until 12 -> 1
+                    hour in 12 until 16 -> 2
+                    hour in 16 until 19 -> 3
                     else -> 4
                 }
                 if (t.type == TransactionType.CREDIT.name) credits[bucket] += t.amount
@@ -807,29 +912,73 @@ private fun generatePeriodChartData(
                 ChartBarData(label = labels[idx], creditAmount = credits[idx], paymentAmount = payments[idx])
             }
         }
-        ReportPeriod.THIS_YEAR, ReportPeriod.ALL_TIME -> {
-            val monthLabelsBn = arrayOf("জানু", "ফেব", "মার", "এপ্রি", "মে", "জুন", "জুলা", "আগ", "সেপ্ট", "অক্টো", "নভে", "ডিসে")
+        ReportPeriod.THIS_YEAR -> {
+            val monthLabelsBn = arrayOf("জা", "ফে", "মা", "এ", "মে", "জু", "জুল", "আ", "সে", "অ", "ন", "ডি")
             val monthLabelsEn = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            val currentYear = cal.get(Calendar.YEAR)
             val currentMonth = cal.get(Calendar.MONTH)
             val monthCredits = LongArray(12)
             val monthPayments = LongArray(12)
             for (t in transactions) {
                 cal.timeInMillis = t.date
+                if (cal.get(Calendar.YEAR) != currentYear) continue
                 val m = cal.get(Calendar.MONTH)
                 if (m in 0 until 12) {
                     if (t.type == TransactionType.CREDIT.name) monthCredits[m] += t.amount
                     else monthPayments[m] += t.amount
                 }
             }
-            val count = if (period == ReportPeriod.THIS_YEAR) 12 else 6
-            List(count) { m ->
-                val targetMonth = if (period == ReportPeriod.THIS_YEAR) m else (currentMonth - (count - 1 - m) + 12) % 12
-                val label = if (isBangla) monthLabelsBn[targetMonth] else monthLabelsEn[targetMonth]
+            List(12) { m ->
+                val label = if (isBangla) monthLabelsBn[m] else monthLabelsEn[m]
                 ChartBarData(
                     label = label,
-                    creditAmount = monthCredits[targetMonth],
-                    paymentAmount = monthPayments[targetMonth],
-                    isToday = (targetMonth == currentMonth)
+                    creditAmount = monthCredits[m],
+                    paymentAmount = monthPayments[m],
+                    isToday = (m == currentMonth)
+                )
+            }
+        }
+        ReportPeriod.ALL_TIME -> {
+            val monthLabelsBn = arrayOf("জানু", "ফেব", "মার", "এপ্রি", "মে", "জুন", "জুলা", "আগ", "সেপ্ট", "অক্টো", "নভে", "ডিসে")
+            val monthLabelsEn = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+            val nowCal = Calendar.getInstance()
+            val years = IntArray(6)
+            val months = IntArray(6)
+            val labels = arrayOfNulls<String>(6)
+            for (i in 0 until 6) {
+                val c = nowCal.clone() as Calendar
+                c.add(Calendar.MONTH, -(5 - i))
+                val y = c.get(Calendar.YEAR)
+                val m = c.get(Calendar.MONTH)
+                years[i] = y
+                months[i] = m
+                val yrShort = (y % 100).toString().padStart(2, '0')
+                labels[i] = if (isBangla) {
+                    "${monthLabelsBn[m]} ${BanglaUtils.toBanglaDigits(yrShort)}"
+                } else {
+                    "${monthLabelsEn[m]} $yrShort"
+                }
+            }
+            val credits = LongArray(6)
+            val payments = LongArray(6)
+            for (t in transactions) {
+                cal.timeInMillis = t.date
+                val y = cal.get(Calendar.YEAR)
+                val m = cal.get(Calendar.MONTH)
+                for (i in 0 until 6) {
+                    if (years[i] == y && months[i] == m) {
+                        if (t.type == TransactionType.CREDIT.name) credits[i] += t.amount
+                        else payments[i] += t.amount
+                        break
+                    }
+                }
+            }
+            List(6) { i ->
+                ChartBarData(
+                    label = labels[i] ?: "",
+                    creditAmount = credits[i],
+                    paymentAmount = payments[i],
+                    isToday = (i == 5)
                 )
             }
         }

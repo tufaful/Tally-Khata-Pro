@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.dp
 @Immutable
 data class TallyExtendedColors(
     val credit: Color,
+    val onCredit: Color,
     val creditContainer: Color,
     val creditBorder: Color,
     val onCreditContainer: Color,
     val payment: Color,
+    val onPayment: Color,
     val paymentContainer: Color,
     val paymentBorder: Color,
     val onPaymentContainer: Color,
@@ -42,10 +44,12 @@ data class TallyExtendedColors(
 
 private val LightTallyColors = TallyExtendedColors(
     credit = CreditGreen,
+    onCredit = Color.White,
     creditContainer = CreditGreenContainer,
     creditBorder = CreditGreenBorder,
     onCreditContainer = OnCreditGreenContainer,
     payment = PaymentRed,
+    onPayment = Color.White,
     paymentContainer = PaymentRedContainer,
     paymentBorder = PaymentRedBorder,
     onPaymentContainer = OnPaymentRedContainer,
@@ -63,10 +67,12 @@ private val LightTallyColors = TallyExtendedColors(
 
 private val DarkTallyColors = TallyExtendedColors(
     credit = DarkCreditGreen,
+    onCredit = DarkOnCredit,
     creditContainer = DarkCreditGreenContainer,
     creditBorder = DarkCreditGreenBorder,
     onCreditContainer = DarkOnCreditGreenContainer,
     payment = DarkPaymentRed,
+    onPayment = DarkOnPayment,
     paymentContainer = DarkPaymentRedContainer,
     paymentBorder = DarkPaymentRedBorder,
     onPaymentContainer = DarkOnPaymentRedContainer,

@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,12 +119,20 @@ fun CustomerListScreen(
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = "Search", tint = colors.mutedText)
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = if (isBangla) "খুঁজুন" else "Search",
+                            tint = colors.mutedText
+                        )
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear", tint = colors.mutedText)
+                                Icon(
+                                    Icons.Default.Clear,
+                                    contentDescription = if (isBangla) "মুছুন" else "Clear",
+                                    tint = colors.mutedText
+                                )
                             }
                         }
                     },
@@ -155,7 +164,7 @@ fun CustomerListScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = "Sort",
+                            contentDescription = if (isBangla) "সাজান" else "Sort",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
                         )
@@ -197,6 +206,7 @@ fun CustomerListScreen(
                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                         border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { onFilterChange(filter) }
                             .testTag("filter_chip_${filter.name}")
@@ -215,14 +225,28 @@ fun CustomerListScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            val hasActiveFilter = searchQuery.isNotBlank() || currentFilter != CustomerFilter.ALL
             if (customers.isEmpty()) {
-                EmptyStateView(
-                    title = if (isBangla) "কোনো কাস্টমার পাওয়া যায়নি" else "No customers found",
-                    subtitle = if (isBangla) "নতুন কাস্টমার যোগ করতে নিচের বাটনে ট্যাপ করুন" else "Tap below to add a new customer",
-                    buttonText = if (isBangla) "+ কাস্টমার যোগ করুন" else "+ Add Customer",
-                    onButtonClick = onAddCustomerClick,
-                    icon = Icons.Outlined.PeopleOutline
-                )
+                if (hasActiveFilter) {
+                    EmptyStateView(
+                        title = if (isBangla) "মিল পাওয়া যায়নি" else "No matching customers",
+                        subtitle = if (isBangla) "অন্য নাম লিখে খুঁজুন অথবা ফিল্টার পরিষ্কার করুন" else "Try a different search or clear your filters",
+                        buttonText = if (isBangla) "ফিল্টার মুছুন" else "Clear Filters",
+                        onButtonClick = {
+                            onSearchChange("")
+                            onFilterChange(CustomerFilter.ALL)
+                        },
+                        icon = Icons.Outlined.PeopleOutline
+                    )
+                } else {
+                    EmptyStateView(
+                        title = if (isBangla) "কোনো কাস্টমার পাওয়া যায়নি" else "No customers found",
+                        subtitle = if (isBangla) "নতুন কাস্টমার যোগ করতে নিচের বাটনে ট্যাপ করুন" else "Tap below to add a new customer",
+                        buttonText = if (isBangla) "+ কাস্টমার যোগ করুন" else "+ Add Customer",
+                        onButtonClick = onAddCustomerClick,
+                        icon = Icons.Outlined.PeopleOutline
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -273,7 +297,10 @@ fun CustomerListScreen(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Add Customer")
+            Icon(
+                Icons.Default.Add,
+                contentDescription = if (isBangla) "কাস্টমার যোগ করুন" else "Add Customer"
+            )
         }
     }
 }
