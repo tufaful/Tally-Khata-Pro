@@ -4,14 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.text.TextPaint
-import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.domain.model.ReceiptData
 import com.example.domain.model.TransactionType
@@ -24,24 +22,23 @@ import java.io.FileOutputStream
 
 object ReceiptPdfGenerator {
 
+    private const val PAGE_WIDTH = 400
+    private const val PAGE_HEIGHT = 640
     private const val TEMP_FILE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
     fun generateReceiptPdf(
         context: Context,
         receipt: ReceiptData,
-        isBangla: Boolean = true
+        isBangla: Boolean = true,
+        inkSaver: Boolean = false
     ): File? {
         val pdfDocument = PdfDocument()
+        var decodedBitmap: Bitmap? = null
         return try {
-            // Standard receipt slip dimension: 400 pt width x 600 pt height
-            val pageInfo = PdfDocument.PageInfo.Builder(400, 600, 1).create()
-            val page = pdfDocument.startPage(pageInfo)
-            val canvas: Canvas = page.canvas
+            val fonts = PdfDesignSystem.loadFonts(context)
+            val palette = PdfDesignSystem.palette(inkSaver)
 
-            drawReceiptOnCanvas(canvas, receipt, isBangla)
-
-            pdfDocument.finishPage(page)
-
+            // Pre-decode optional attachment so Page 1 footer can show accurate total page count (1/2 vs 1/1).
             if (!receipt.attachmentUri.isNullOrBlank()) {
                 val decodeResult = AttachmentStorageManager.decodeAttachmentBitmap(
                     context = context,
@@ -49,21 +46,46 @@ object ReceiptPdfGenerator {
                     maxDimensionPx = 1200
                 )
                 if (decodeResult is AttachmentDecodeResult.Success && !decodeResult.bitmap.isRecycled) {
-                    val bitmap = decodeResult.bitmap
-                    var attachPage: PdfDocument.Page? = null
-                    try {
-                        val attachPageInfo = PdfDocument.PageInfo.Builder(400, 600, 2).create()
-                        attachPage = pdfDocument.startPage(attachPageInfo)
-                        drawAttachmentPageOnCanvas(attachPage.canvas, receipt, bitmap, isBangla)
-                    } catch (_: Throwable) {
-                        // Keep Page 1 receipt slip valid even if optional Page 2 image rendering fails.
-                    } finally {
-                        if (attachPage != null) {
-                            try {
-                                pdfDocument.finishPage(attachPage)
-                            } catch (_: Throwable) { }
-                        }
-                        if (!bitmap.isRecycled) bitmap.recycle()
+                    decodedBitmap = decodeResult.bitmap
+                }
+            }
+
+            val totalPages = if (decodedBitmap != null) 2 else 1
+
+            val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
+            val page = pdfDocument.startPage(pageInfo)
+            drawReceiptOnCanvas(
+                canvas = page.canvas,
+                receipt = receipt,
+                fonts = fonts,
+                palette = palette,
+                isBangla = isBangla,
+                totalPages = totalPages
+            )
+            pdfDocument.finishPage(page)
+
+            val bitmap = decodedBitmap
+            if (bitmap != null && !bitmap.isRecycled) {
+                var attachPage: PdfDocument.Page? = null
+                try {
+                    val attachPageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 2).create()
+                    attachPage = pdfDocument.startPage(attachPageInfo)
+                    drawAttachmentPageOnCanvas(
+                        canvas = attachPage.canvas,
+                        receipt = receipt,
+                        bitmap = bitmap,
+                        fonts = fonts,
+                        palette = palette,
+                        isBangla = isBangla,
+                        totalPages = totalPages
+                    )
+                } catch (_: Throwable) {
+                    // Keep Page 1 receipt slip valid even if optional Page 2 image rendering fails.
+                } finally {
+                    if (attachPage != null) {
+                        try {
+                            pdfDocument.finishPage(attachPage)
+                        } catch (_: Throwable) { }
                     }
                 }
             }
@@ -86,208 +108,489 @@ object ReceiptPdfGenerator {
         } catch (_: Throwable) {
             null
         } finally {
+            decodedBitmap?.let { if (!it.isRecycled) it.recycle() }
             pdfDocument.close()
         }
     }
 
-    private fun drawReceiptOnCanvas(canvas: Canvas, receipt: ReceiptData, isBangla: Boolean) {
+    private fun drawReceiptOnCanvas(
+        canvas: Canvas,
+        receipt: ReceiptData,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
+        isBangla: Boolean,
+        totalPages: Int
+    ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-
-        // Background
-        canvas.drawColor(Color.WHITE)
-
-        // Header Emerald Teal banner
-        paint.color = Color.parseColor("#006A60")
-        paint.style = Paint.Style.FILL
-        canvas.drawRect(0f, 0f, 400f, 90f, paint)
-
-        // Shop / Business Title
-        paint.color = Color.WHITE
-        paint.textSize = 20f
-        paint.typeface = boldTypeface
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(fitText(receipt.businessName, paint, 360f), 200f, 40f, paint)
-
-        // Tagline / Khata
-        paint.textSize = 12f
-        paint.typeface = Typeface.DEFAULT
-        val tagline = if (isBangla) {
-            "টালি খাতা রসিদ — ${receipt.khataName}"
-        } else {
-            "Ledger Receipt — ${receipt.khataName}"
-        }
-        canvas.drawText(fitText(tagline, paint, 360f), 200f, 65f, paint)
-
-        // Receipt Meta info box
-        paint.color = Color.parseColor("#374151")
-        paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 11f
-
-        var y = 120f
-        val rLabel = if (isBangla) "রসিদ নং" else "Receipt No"
-        canvas.drawText(fitText("$rLabel: ${receipt.receiptNo}", paint, 155f), 30f, y, paint)
-        paint.textAlign = Paint.Align.RIGHT
-        val dLabel = if (isBangla) "তারিখ" else "Date"
-        canvas.drawText(fitText("$dLabel: ${receipt.dateString}, ${receipt.timeString}", paint, 175f), 370f, y, paint)
-
-        // Divider
-        y += 15f
-        paint.color = Color.parseColor("#E5E7EB")
-        paint.strokeWidth = 1.5f
-        canvas.drawLine(30f, y, 370f, y, paint)
-
-        // Customer Info
-        y += 25f
-        paint.color = Color.parseColor("#111827")
-        paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 14f
-        paint.typeface = boldTypeface
-        val cLabel = if (isBangla) "কাস্টমার" else "Customer"
-        canvas.drawText(fitText("$cLabel: ${receipt.customerName}", paint, 340f), 30f, y, paint)
-
-        if (receipt.customerPhone.isNotEmpty()) {
-            y += 20f
-            paint.textSize = 12f
-            paint.typeface = Typeface.DEFAULT
-            paint.color = Color.parseColor("#4B5563")
-            val pLabel = if (isBangla) "মোবাইল" else "Phone"
-            canvas.drawText(fitText("$pLabel: ${receipt.customerPhone}", paint, 340f), 30f, y, paint)
-        }
-
-        // Details Box
-        y += 30f
-        paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#F9FAFB")
-        canvas.drawRoundRect(25f, y, 375f, y + 210f, 12f, 12f, paint)
-
-        paint.style = Paint.Style.STROKE
-        paint.color = Color.parseColor("#E5E7EB")
-        canvas.drawRoundRect(25f, y, 375f, y + 210f, 12f, 12f, paint)
-
-        paint.style = Paint.Style.FILL
-
-        // Row: Previous Balance
-        var rowY = y + 35f
-        paint.color = Color.parseColor("#4B5563")
-        paint.textSize = 12f
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(if (isBangla) "পূর্বের জের:" else "Previous Balance:", 45f, rowY, paint)
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(BanglaUtils.formatTaka(receipt.previousBalance, isBangla = isBangla), 355f, rowY, paint)
-
-        // Row: Transaction Type & Amount
-        rowY += 40f
-        paint.textAlign = Paint.Align.LEFT
         val isCredit = receipt.transactionType == TransactionType.CREDIT
-        val typeTitle = if (isCredit) {
-            if (isBangla) "পাওনা যোগ:" else "Credit Added:"
-        } else {
-            if (isBangla) "জমা গ্রহণ:" else "Payment Received:"
-        }
-        canvas.drawText(typeTitle, 45f, rowY, paint)
 
-        paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 14f
-        paint.typeface = boldTypeface
-        paint.color = if (isCredit) Color.parseColor("#006A60") else Color.parseColor("#B91C1C")
-        canvas.drawText(BanglaUtils.formatTaka(receipt.transactionAmount, isBangla = isBangla), 355f, rowY, paint)
+        canvas.drawColor(android.graphics.Color.WHITE)
 
-        // Line
-        rowY += 25f
-        paint.color = Color.parseColor("#E2E8F0")
+        // Subtle outer dashed tear-off receipt border
+        val outerRect = RectF(10f, 10f, PAGE_WIDTH - 10f, PAGE_HEIGHT - 10f)
+        paint.style = Paint.Style.STROKE
+        paint.color = palette.border
         paint.strokeWidth = 1f
-        canvas.drawLine(45f, rowY, 355f, rowY, paint)
+        paint.pathEffect = DashPathEffect(floatArrayOf(5f, 3f), 0f)
+        canvas.drawRoundRect(outerRect, 10f, 10f, paint)
+        paint.pathEffect = null
 
-        // Row: Current Balance
-        rowY += 35f
-        paint.typeface = boldTypeface
-        paint.textSize = 14f
-        paint.color = Color.parseColor("#0F172A")
+        // Subtle rotated status watermark in the slip background
+        val watermarkText = when {
+            receipt.currentBalance > 0L -> if (isBangla) "বকেয়া" else "DUE"
+            receipt.currentBalance < 0L -> if (isBangla) "জমা" else "ADVANCE"
+            else -> if (isBangla) "পরিশোধিত" else "PAID"
+        }
+        PdfDesignSystem.drawWatermark(
+            canvas = canvas,
+            paint = paint,
+            bold = fonts.bold,
+            text = watermarkText,
+            centerX = PAGE_WIDTH / 2f,
+            centerY = 340f,
+            palette = palette,
+            fontSize = 52f
+        )
+
+        // Header banner (solid Emerald Teal in color mode, crisp bordered white in ink-saver mode)
+        val headerRect = RectF(16f, 16f, PAGE_WIDTH - 16f, 106f)
+        paint.style = Paint.Style.FILL
+        paint.color = palette.headerBg
+        canvas.drawRoundRect(headerRect, 8f, 8f, paint)
+        if (palette.inkSaver) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.4f
+            paint.color = palette.headerBorder
+            canvas.drawRoundRect(headerRect, 8f, 8f, paint)
+        }
+
+        // Business title
+        paint.style = Paint.Style.FILL
+        paint.color = palette.headerText
+        paint.textSize = 18f
+        paint.typeface = fonts.bold
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(
+            PdfDesignSystem.fitText(receipt.businessName, paint, 336f),
+            PAGE_WIDTH / 2f,
+            45f,
+            paint
+        )
+
+        // Subtitle: Khata + receipt label
+        paint.textSize = 10.5f
+        paint.typeface = fonts.regular
+        paint.color = palette.headerSubtext
+        val tagline = if (isBangla) {
+            "ডিজিটাল রসিদ • ${receipt.khataName}"
+        } else {
+            "Digital Receipt • ${receipt.khataName}"
+        }
+        canvas.drawText(
+            PdfDesignSystem.fitText(tagline, paint, 336f),
+            PAGE_WIDTH / 2f,
+            66f,
+            paint
+        )
+
+        // Optional owner name & shop phone line
+        val shopMeta = buildShopMetaLine(receipt.ownerName, receipt.businessPhone, isBangla)
+        if (shopMeta.isNotEmpty()) {
+            paint.textSize = 9.5f
+            paint.color = palette.headerSubtext
+            canvas.drawText(
+                PdfDesignSystem.fitText(shopMeta, paint, 336f),
+                PAGE_WIDTH / 2f,
+                86f,
+                paint
+            )
+        }
+
+        // Receipt meta row (No + Date/Time)
+        val leftX = 28f
+        val rightX = PAGE_WIDTH - 28f
+        var y = 128f
+
+        paint.typeface = fonts.bold
+        paint.textSize = 10f
+        paint.color = palette.textSecondary
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(if (isBangla) "বর্তমান জের:" else "Current Balance:", 45f, rowY, paint)
+        val rLabel = if (isBangla) "রসিদ নং" else "Receipt No"
+        canvas.drawText(
+            PdfDesignSystem.fitText("$rLabel: ${receipt.receiptNo}", paint, 155f),
+            leftX,
+            y,
+            paint
+        )
+
+        paint.typeface = fonts.regular
         paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 16f
-        val balanceColor = when {
-            receipt.currentBalance > 0 -> Color.parseColor("#006A60")
-            receipt.currentBalance < 0 -> Color.parseColor("#B91C1C")
-            else -> Color.parseColor("#0F172A")
-        }
-        paint.color = balanceColor
-        canvas.drawText(BanglaUtils.formatTaka(receipt.currentBalance, isBangla = isBangla), 355f, rowY, paint)
+        canvas.drawText(
+            PdfDesignSystem.fitText("${receipt.dateString}, ${receipt.timeString}", paint, 185f),
+            rightX,
+            y,
+            paint
+        )
 
-        if (receipt.note.isNotEmpty()) {
-            rowY += 40f
-            paint.typeface = Typeface.DEFAULT
-            paint.textSize = 11f
-            paint.color = Color.parseColor("#6B7280")
+        // Hairline divider
+        y += 10f
+        paint.style = Paint.Style.STROKE
+        paint.color = palette.divider
+        paint.strokeWidth = 0.8f
+        canvas.drawLine(leftX, y, rightX, y, paint)
+
+        // Customer info + status pill badge
+        y += 22f
+        paint.style = Paint.Style.FILL
+        paint.textAlign = Paint.Align.LEFT
+        paint.typeface = fonts.bold
+        paint.textSize = 13f
+        paint.color = palette.textPrimary
+        val cLabel = if (isBangla) "কাস্টমার" else "Customer"
+        canvas.drawText(
+            PdfDesignSystem.fitText("$cLabel: ${receipt.customerName}", paint, 232f),
+            leftX,
+            y,
+            paint
+        )
+
+        val pillText = if (isCredit) {
+            if (isBangla) "পাওনা যোগ" else "Credit Added"
+        } else {
+            if (isBangla) "জমা গ্রহণ" else "Payment"
+        }
+        PdfDesignSystem.drawPillBadge(
+            canvas = canvas,
+            paint = paint,
+            bold = fonts.bold,
+            text = pillText,
+            centerX = rightX - 42f,
+            centerY = y - 4f,
+            textColor = if (isCredit) palette.creditText else palette.paymentText,
+            bgColor = if (isCredit) palette.creditBg else palette.paymentBg,
+            borderColor = if (isCredit) palette.creditBorder else palette.paymentBorder,
+            height = 17f,
+            paddingH = 9f,
+            fontSize = 8.5f,
+            maxWidth = 92f
+        )
+
+        if (receipt.customerPhone.isNotBlank() || receipt.category.isNotBlank()) {
+            y += 16f
+            paint.typeface = fonts.regular
+            paint.textSize = 10f
+            paint.color = palette.textMuted
             paint.textAlign = Paint.Align.LEFT
-            val nLabel = if (isBangla) "বিবরণ" else "Note"
-            canvas.drawText(fitText("$nLabel: ${receipt.note}", paint, 310f), 45f, rowY, paint)
+            if (receipt.customerPhone.isNotBlank()) {
+                val pLabel = if (isBangla) "মোবাইল" else "Phone"
+                canvas.drawText(
+                    PdfDesignSystem.fitText("$pLabel: ${receipt.customerPhone}", paint, 200f),
+                    leftX,
+                    y,
+                    paint
+                )
+            }
+            if (receipt.category.isNotBlank()) {
+                paint.textAlign = Paint.Align.RIGHT
+                canvas.drawText(
+                    PdfDesignSystem.fitText(receipt.category, paint, 130f),
+                    rightX,
+                    y,
+                    paint
+                )
+            }
         }
 
-        // Footer Thank you note
-        val footerY = 530f
-        paint.color = Color.parseColor("#9CA3AF")
+        // Optional itemized breakdown table when qty/unitPrice/discount exist
+        val hasItemized = (receipt.quantity != null && receipt.quantity > 0.0) ||
+            (receipt.unitPrice != null && receipt.unitPrice > 0L) ||
+            (receipt.discount != null && receipt.discount > 0L)
+
+        if (hasItemized) {
+            y += 16f
+            y = drawItemizedTable(canvas, paint, fonts, palette, receipt, leftX, y, rightX - leftX, isBangla)
+        }
+
+        // Highlighted Balance Summary Card
+        y += 14f
+        val boxTop = y
+        val noteTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.regular
+            textSize = 9.5f
+            color = palette.textSecondary
+        }
+        val wordsTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.regular
+            textSize = 9f
+            color = palette.textMuted
+        }
+        val wordsLabel = if (isBangla) "কথায়: " else "In words: "
+        val wordsContent = wordsLabel + AmountInWordsConverter.toTakaWords(receipt.transactionAmount, isBangla)
+        val wordsHeight = PdfDesignSystem.measureWrappedHeight(wordsContent, wordsTextPaint, 312f, maxLines = 2)
+
+        val noteLabel = if (isBangla) "বিবরণ: " else "Note: "
+        val noteContent = if (receipt.note.isNotBlank()) noteLabel + receipt.note else ""
+        val noteHeight = if (noteContent.isNotEmpty()) {
+            PdfDesignSystem.measureWrappedHeight(noteContent, noteTextPaint, 312f, maxLines = 3)
+        } else {
+            0f
+        }
+
+        val boxHeight = 148f + wordsHeight + (if (noteHeight > 0f) noteHeight + 14f else 0f)
+        val cardRect = RectF(leftX, boxTop, rightX, boxTop + boxHeight)
+
+        paint.style = Paint.Style.FILL
+        paint.color = palette.surfaceAlt
+        canvas.drawRoundRect(cardRect, 10f, 10f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1f
+        paint.color = palette.border
+        canvas.drawRoundRect(cardRect, 10f, 10f, paint)
+
+        var rowY = boxTop + 26f
+        paint.style = Paint.Style.FILL
+        paint.typeface = fonts.regular
         paint.textSize = 11f
+        paint.color = palette.textSecondary
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(if (isBangla) "পূর্বের জের" else "Previous Balance", leftX + 16f, rowY, paint)
+        paint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(BanglaUtils.formatTaka(receipt.previousBalance, isBangla = isBangla), rightX - 16f, rowY, paint)
+
+        rowY += 28f
+        paint.textAlign = Paint.Align.LEFT
+        paint.typeface = fonts.regular
+        paint.textSize = 11f
+        paint.color = palette.textSecondary
+        canvas.drawText(
+            if (isCredit) {
+                if (isBangla) "পাওনা যোগ" else "Credit Added"
+            } else {
+                if (isBangla) "জমা গ্রহণ" else "Payment Received"
+            },
+            leftX + 16f,
+            rowY,
+            paint
+        )
+        paint.textAlign = Paint.Align.RIGHT
+        paint.typeface = fonts.bold
+        paint.textSize = 13.5f
+        paint.color = if (isCredit) palette.creditText else palette.paymentText
+        canvas.drawText(BanglaUtils.formatTaka(receipt.transactionAmount, isBangla = isBangla), rightX - 16f, rowY, paint)
+
+        // Highlighted Current Balance sub-banner
+        rowY += 16f
+        val currentRect = RectF(leftX + 10f, rowY, rightX - 10f, rowY + 42f)
+        paint.style = Paint.Style.FILL
+        paint.color = if (palette.inkSaver) palette.neutralBg else palette.brandSoftBg
+        canvas.drawRoundRect(currentRect, 7f, 7f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 0.9f
+        paint.color = if (palette.inkSaver) palette.border else palette.brandBorder
+        canvas.drawRoundRect(currentRect, 7f, 7f, paint)
+
+        paint.style = Paint.Style.FILL
+        paint.typeface = fonts.bold
+        paint.textSize = 12f
+        paint.color = palette.textPrimary
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(if (isBangla) "বর্তমান জের" else "Current Balance", leftX + 22f, rowY + 25.5f, paint)
+
+        paint.textAlign = Paint.Align.RIGHT
+        paint.textSize = 15.5f
+        paint.color = when {
+            receipt.currentBalance > 0L -> palette.creditText
+            receipt.currentBalance < 0L -> palette.paymentText
+            else -> palette.textPrimary
+        }
+        canvas.drawText(BanglaUtils.formatTaka(receipt.currentBalance, isBangla = isBangla), rightX - 22f, rowY + 26.5f, paint)
+
+        // Amount in words
+        var contentY = rowY + 54f
+        PdfDesignSystem.drawWrappedText(canvas, wordsContent, wordsTextPaint, leftX + 16f, contentY, 312f, maxLines = 2)
+        contentY += wordsHeight + 10f
+
+        if (noteContent.isNotEmpty()) {
+            paint.style = Paint.Style.STROKE
+            paint.color = palette.divider
+            paint.strokeWidth = 0.7f
+            canvas.drawLine(leftX + 16f, contentY - 4f, rightX - 16f, contentY - 4f, paint)
+            PdfDesignSystem.drawWrappedText(canvas, noteContent, noteTextPaint, leftX + 16f, contentY + 3f, 312f, maxLines = 3)
+        }
+
+        // Signature row near bottom
+        val sigLineY = 550f
+        PdfDesignSystem.drawSignatureRow(
+            canvas = canvas,
+            paint = paint,
+            fonts = fonts,
+            leftX = leftX + 8f,
+            rightX = rightX - 8f,
+            lineY = sigLineY,
+            lineWidth = 112f,
+            palette = palette,
+            isBangla = isBangla
+        )
+
+        // Thank you message
+        paint.style = Paint.Style.FILL
+        paint.color = palette.textMuted
+        paint.typeface = fonts.regular
+        paint.textSize = 9.5f
         paint.textAlign = Paint.Align.CENTER
         canvas.drawText(
             if (isBangla) "ধন্যবাদ! আবার আসবেন।" else "Thank you for your business!",
-            200f,
-            footerY,
+            PAGE_WIDTH / 2f,
+            590f,
             paint
         )
+
+        // Accurate Page X / Y footer
+        PdfDesignSystem.drawPageFooter(
+            canvas = canvas,
+            paint = paint,
+            fonts = fonts,
+            pageWidth = PAGE_WIDTH,
+            footerY = 618f,
+            marginH = 24f,
+            leftText = if (isBangla) "টালি খাতা প্রো — ডিজিটাল রসিদ" else "Tally Khata Pro — Digital Receipt",
+            pageNumber = 1,
+            totalPages = totalPages,
+            palette = palette,
+            isBangla = isBangla
+        )
+    }
+
+    private fun drawItemizedTable(
+        canvas: Canvas,
+        paint: Paint,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
+        receipt: ReceiptData,
+        x: Float,
+        y: Float,
+        w: Float,
+        isBangla: Boolean
+    ): Float {
+        val headerH = 20f
+        val rowH = 22f
+        val hasDiscount = (receipt.discount ?: 0L) > 0L
+        val totalH = headerH + rowH + (if (hasDiscount) rowH else 0f)
+
+        // Outer border
+        paint.style = Paint.Style.STROKE
+        paint.color = palette.border
+        paint.strokeWidth = 0.8f
+        canvas.drawRoundRect(x, y, x + w, y + totalH, 6f, 6f, paint)
+
+        // Header fill
+        paint.style = Paint.Style.FILL
+        paint.color = palette.tableHeaderBg
+        canvas.drawRect(x + 0.5f, y + 0.5f, x + w - 0.5f, y + headerH, paint)
+
+        paint.typeface = fonts.bold
         paint.textSize = 9f
-        canvas.drawText(
-            if (isBangla) "টালি খাতা প্রো দ্বারা তৈরি" else "Generated by Tally Khata Pro",
-            200f,
-            footerY + 20f,
-            paint
-        )
+        paint.color = palette.tableHeaderText
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(if (isBangla) "পরিমাণ (Qty)" else "Qty", x + 10f, y + 13.5f, paint)
+        canvas.drawText(if (isBangla) "একক দর" else "Unit Price", x + w * 0.34f, y + 13.5f, paint)
+        paint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(if (isBangla) "মোট" else "Line Total", x + w - 10f, y + 13.5f, paint)
+
+        val qty = receipt.quantity ?: 1.0
+        val qtyStr = formatQuantity(qty, isBangla)
+        val discountAmt = receipt.discount ?: 0L
+        val unitPrice = receipt.unitPrice ?: (receipt.transactionAmount + discountAmt)
+        val lineSubtotal = if (receipt.unitPrice != null) {
+            kotlin.math.round(qty * unitPrice).toLong()
+        } else {
+            receipt.transactionAmount + discountAmt
+        }
+
+        val r1Y = y + headerH + 14.5f
+        paint.typeface = fonts.regular
+        paint.textSize = 9.5f
+        paint.color = palette.textPrimary
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(qtyStr, x + 10f, r1Y, paint)
+        canvas.drawText(BanglaUtils.formatTaka(unitPrice, isBangla = isBangla), x + w * 0.34f, r1Y, paint)
+        paint.typeface = fonts.bold
+        paint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(BanglaUtils.formatTaka(lineSubtotal, isBangla = isBangla), x + w - 10f, r1Y, paint)
+
+        if (hasDiscount) {
+            val discY = y + headerH + rowH
+            paint.style = Paint.Style.STROKE
+            paint.color = palette.divider
+            paint.strokeWidth = 0.6f
+            canvas.drawLine(x + 8f, discY, x + w - 8f, discY, paint)
+
+            paint.style = Paint.Style.FILL
+            paint.typeface = fonts.regular
+            paint.textSize = 9f
+            paint.color = palette.textSecondary
+            paint.textAlign = Paint.Align.LEFT
+            canvas.drawText(if (isBangla) "ছাড় (Discount)" else "Discount", x + 10f, discY + 14.5f, paint)
+            paint.typeface = fonts.bold
+            paint.color = palette.paymentText
+            paint.textAlign = Paint.Align.RIGHT
+            canvas.drawText("−${BanglaUtils.formatTaka(receipt.discount ?: 0L, isBangla = isBangla)}", x + w - 10f, discY + 14.5f, paint)
+        }
+
+        return y + totalH
     }
 
     private fun drawAttachmentPageOnCanvas(
         canvas: Canvas,
         receipt: ReceiptData,
         bitmap: Bitmap,
-        isBangla: Boolean
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
+        isBangla: Boolean,
+        totalPages: Int
     ) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        canvas.drawColor(android.graphics.Color.WHITE)
 
-        canvas.drawColor(Color.WHITE)
-
-        // Matching Emerald Teal header
-        paint.color = Color.parseColor("#006A60")
+        val headerRect = RectF(16f, 16f, PAGE_WIDTH - 16f, 78f)
         paint.style = Paint.Style.FILL
-        canvas.drawRect(0f, 0f, 400f, 64f, paint)
+        paint.color = palette.headerBg
+        canvas.drawRoundRect(headerRect, 8f, 8f, paint)
+        if (palette.inkSaver) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.2f
+            paint.color = palette.headerBorder
+            canvas.drawRoundRect(headerRect, 8f, 8f, paint)
+        }
 
-        paint.color = Color.WHITE
-        paint.textSize = 15f
-        paint.typeface = boldTypeface
+        paint.style = Paint.Style.FILL
+        paint.color = palette.headerText
+        paint.textSize = 14.5f
+        paint.typeface = fonts.bold
         paint.textAlign = Paint.Align.CENTER
         val title = if (isBangla) "সংযুক্ত রসিদ / ছবি" else "Attached Receipt / Photo"
-        canvas.drawText(fitText(title, paint, 360f), 200f, 30f, paint)
+        canvas.drawText(PdfDesignSystem.fitText(title, paint, 336f), PAGE_WIDTH / 2f, 43f, paint)
 
-        paint.textSize = 11f
-        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 10f
+        paint.typeface = fonts.regular
+        paint.color = palette.headerSubtext
         val meta = if (isBangla) {
             "রসিদ নং: ${receipt.receiptNo} • ${receipt.customerName}"
         } else {
             "Receipt: ${receipt.receiptNo} • ${receipt.customerName}"
         }
-        canvas.drawText(fitText(meta, paint, 360f), 200f, 49f, paint)
+        canvas.drawText(PdfDesignSystem.fitText(meta, paint, 336f), PAGE_WIDTH / 2f, 62f, paint)
 
         // Frame & preserve aspect ratio for attached photo
-        val frameLeft = 24f
-        val frameTop = 84f
-        val frameRight = 376f
-        val frameBottom = 548f
+        val frameLeft = 20f
+        val frameTop = 94f
+        val frameRight = PAGE_WIDTH - 20f
+        val frameBottom = 588f
         val frameWidth = frameRight - frameLeft
         val frameHeight = frameBottom - frameTop
 
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#F9FAFB")
+        paint.color = palette.surfaceAlt
         canvas.drawRoundRect(frameLeft, frameTop, frameRight, frameBottom, 10f, 10f, paint)
 
         val imgW = bitmap.width.toFloat().coerceAtLeast(1f)
@@ -300,31 +603,47 @@ object ReceiptPdfGenerator {
         val drawH = imgH * scale
         val left = frameLeft + (frameWidth - drawW) / 2f
         val top = frameTop + (frameHeight - drawH) / 2f
-        val destRect = RectF(left, top, left + drawW, top + drawH)
-
-        canvas.drawBitmap(bitmap, null, destRect, paint)
+        canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
 
         paint.style = Paint.Style.STROKE
-        paint.color = Color.parseColor("#E5E7EB")
+        paint.color = palette.border
         paint.strokeWidth = 1f
         canvas.drawRoundRect(frameLeft, frameTop, frameRight, frameBottom, 10f, 10f, paint)
 
-        paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#9CA3AF")
-        paint.textSize = 9f
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(
-            if (isBangla) "টালি খাতা প্রো দ্বারা তৈরি" else "Generated by Tally Khata Pro",
-            200f,
-            574f,
-            paint
+        PdfDesignSystem.drawPageFooter(
+            canvas = canvas,
+            paint = paint,
+            fonts = fonts,
+            pageWidth = PAGE_WIDTH,
+            footerY = 618f,
+            marginH = 24f,
+            leftText = if (isBangla) "টালি খাতা প্রো — সংযুক্ত ছবি" else "Tally Khata Pro — Attachment",
+            pageNumber = 2,
+            totalPages = totalPages,
+            palette = palette,
+            isBangla = isBangla
         )
     }
 
-    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
-        if (maxWidth <= 0f) return ""
-        val tp = TextPaint(paint)
-        return TextUtils.ellipsize(text, tp, maxWidth, TextUtils.TruncateAt.END).toString()
+    private fun buildShopMetaLine(ownerName: String, phone: String, isBangla: Boolean): String {
+        val parts = mutableListOf<String>()
+        if (ownerName.isNotBlank()) parts.add(ownerName.trim())
+        if (phone.isNotBlank()) {
+            val label = if (isBangla) "ফোন: " else "Ph: "
+            parts.add("$label${phone.trim()}")
+        }
+        return parts.joinToString("  •  ")
+    }
+
+    private fun formatQuantity(qty: Double, isBangla: Boolean): String {
+        val raw = if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(java.util.Locale.US, "%.2f", qty).trimEnd('0').trimEnd('.')
+        return if (isBangla) {
+            raw.map { ch ->
+                if (ch in '0'..'9') BanglaUtils.toBanglaDigits((ch - '0').toLong())[0] else ch
+            }.joinToString("")
+        } else {
+            raw
+        }
     }
 
     fun shareReceiptFile(
@@ -368,6 +687,17 @@ object ReceiptPdfGenerator {
         } catch (_: Throwable) {
             false
         }
+    }
+
+    fun printReceiptFile(
+        context: Context,
+        file: File,
+        customerName: String,
+        isBangla: Boolean = true
+    ): Boolean {
+        val receiptsDir = File(context.cacheDir, "receipts")
+        val jobName = if (isBangla) "রসিদ - $customerName" else "Receipt - $customerName"
+        return PdfDesignSystem.printPdfFile(context, file, receiptsDir, jobName, isBangla)
     }
 
     private fun cleanupOldCacheFiles(dir: File) {

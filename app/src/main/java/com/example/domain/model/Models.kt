@@ -80,7 +80,12 @@ data class ReceiptData(
     val currentBalance: Long,
     val note: String,
     val category: String = "",
-    val attachmentUri: String? = null
+    val attachmentUri: String? = null,
+    val ownerName: String = "",
+    val businessPhone: String = "",
+    val quantity: Double? = null,
+    val unitPrice: Long? = null,
+    val discount: Long? = null
 )
 
 data class ChartBarData(
@@ -109,7 +114,34 @@ data class ReportPdfData(
     val totalPayment: Long,
     val netBalance: Long,
     val totalTransactions: Int,
-    val rows: List<ReportPdfRow>
+    val rows: List<ReportPdfRow>,
+    val ownerName: String = "",
+    val businessPhone: String = ""
+)
+
+data class CustomerStatementRow(
+    val dateString: String,
+    val type: TransactionType,
+    val note: String,
+    val creditAmount: Long,
+    val paymentAmount: Long,
+    val runningBalance: Long
+)
+
+data class CustomerStatementPdfData(
+    val businessName: String,
+    val ownerName: String = "",
+    val businessPhone: String = "",
+    val khataName: String,
+    val customerName: String,
+    val customerPhone: String,
+    val customerAddress: String,
+    val generatedAt: String,
+    val totalCredit: Long,
+    val totalPayment: Long,
+    val currentBalance: Long,
+    val totalTransactions: Int,
+    val rows: List<CustomerStatementRow>
 )
 
 object TransactionCategories {

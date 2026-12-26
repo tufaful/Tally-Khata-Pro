@@ -504,7 +504,10 @@ fun TallyApp(
                         },
                         onUpdateCustomer = { updated -> viewModel.updateCustomer(updated) },
                         onDeleteCustomer = { id -> viewModel.deleteCustomer(id) },
-                        onAddReminder = { cId, time, note -> viewModel.createReminder(cId, time, note) }
+                        onAddReminder = { cId, time, note -> viewModel.createReminder(cId, time, note) },
+                        khataName = currentKhataName,
+                        ownerName = ownerName,
+                        businessPhone = phone
                     )
                 } else {
                     Box(
@@ -540,7 +543,9 @@ fun TallyApp(
                     onToggleLanguage = { viewModel.toggleLanguage() },
                     onTransactionClick = { txn ->
                         selectedTransactionForOptions = txn
-                    }
+                    },
+                    ownerName = ownerName,
+                    businessPhone = phone
                 )
             }
 

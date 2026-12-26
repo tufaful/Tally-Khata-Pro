@@ -27,7 +27,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,9 +59,9 @@ import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AttachmentPreviewDialog
 import com.example.ui.common.AttachmentThumbnail
+import com.example.ui.common.PdfActionBottomSheet
 import com.example.ui.theme.TallyTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -73,11 +71,10 @@ fun ReceiptDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
     val isCredit = receipt.transactionType == TransactionType.CREDIT
     val colors = TallyTheme.colors
-    var isGeneratingPdf by remember { mutableStateOf(false) }
+    var showPdfSheet by remember { mutableStateOf(false) }
     val attachmentUri = receipt.attachmentUri?.takeIf { it.isNotBlank() }
     var showAttachmentPreview by remember { mutableStateOf(false) }
 
@@ -347,50 +344,17 @@ fun ReceiptDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = {
-                            if (isGeneratingPdf) return@Button
-                            isGeneratingPdf = true
-                            scope.launch {
-                                val pdfFile = withContext(Dispatchers.IO) {
-                                    ReceiptPdfGenerator.generateReceiptPdf(context, receipt, isBangla)
-                                }
-                                isGeneratingPdf = false
-                                if (pdfFile != null) {
-                                    val shared = ReceiptPdfGenerator.shareReceiptFile(context, pdfFile, receipt.customerName, isBangla)
-                                    if (!shared) {
-                                        Toast.makeText(
-                                            context,
-                                            if (isBangla) "রসিদ শেয়ার করা যায়নি" else "Could not share receipt",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        if (isBangla) "PDF তৈরি করা যায়নি" else "Failed to generate PDF",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        },
-                        enabled = !isGeneratingPdf,
+                        onClick = { showPdfSheet = true },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("share_pdf_button"),
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
-                        if (isGeneratingPdf) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                        } else {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBangla) "PDF রসিদ" else "PDF Slip", fontSize = 13.sp)
+                        Text(if (isBangla) "PDF" else "PDF", fontSize = 13.5.sp, maxLines = 1)
                     }
 
                     OutlinedButton(
@@ -439,12 +403,13 @@ fun ReceiptDialog(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("sms_share_button"),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBangla) "এসএমএস" else "SMS", fontSize = 13.sp)
+                        Text(if (isBangla) "এসএমএস" else "SMS", fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
@@ -456,6 +421,81 @@ fun ReceiptDialog(
             uriString = attachmentUri,
             isBangla = isBangla,
             onDismiss = { showAttachmentPreview = false }
+        )
+    }
+
+    if (showPdfSheet) {
+        PdfActionBottomSheet(
+            title = if (isBangla) "ডিজিটাল রসিদ PDF" else "Digital Receipt PDF",
+            subtitle = "${receipt.receiptNo} • ${receipt.customerName}",
+            isBangla = isBangla,
+            onDismiss = { showPdfSheet = false },
+            onSharePdf = { useInkSaver ->
+                val pdfFile = withContext(Dispatchers.IO) {
+                    ReceiptPdfGenerator.generateReceiptPdf(
+                        context = context,
+                        receipt = receipt,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (pdfFile != null) {
+                    val shared = ReceiptPdfGenerator.shareReceiptFile(
+                        context = context,
+                        file = pdfFile,
+                        customerName = receipt.customerName,
+                        isBangla = isBangla
+                    )
+                    if (!shared) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "রসিদ শেয়ার করা যায়নি" else "Could not share receipt",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    shared
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF তৈরি করা যায়নি" else "Failed to generate PDF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
+            },
+            onPrintPdf = { useInkSaver ->
+                val pdfFile = withContext(Dispatchers.IO) {
+                    ReceiptPdfGenerator.generateReceiptPdf(
+                        context = context,
+                        receipt = receipt,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (pdfFile != null) {
+                    val printed = ReceiptPdfGenerator.printReceiptFile(
+                        context = context,
+                        file = pdfFile,
+                        customerName = receipt.customerName,
+                        isBangla = isBangla
+                    )
+                    if (!printed) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "প্রিন্ট সার্ভিস চালু করা যায়নি" else "Could not open print preview",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    printed
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF তৈরি করা যায়নি" else "Failed to generate PDF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
+            }
         )
     }
 }

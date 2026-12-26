@@ -71,6 +71,7 @@ import com.example.domain.pdf.ReportPdfGenerator
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.EmptyStateView
 import com.example.ui.common.LedgerSectionHeader
+import com.example.ui.common.PdfActionBottomSheet
 import com.example.ui.common.TallyHeader
 import com.example.ui.common.TransactionRow
 import com.example.ui.theme.TABULAR_NUMS
@@ -90,7 +91,9 @@ fun ReportsScreen(
     onKhataClick: () -> Unit,
     onTogglePrivacy: () -> Unit,
     onToggleLanguage: () -> Unit,
-    onTransactionClick: (TransactionEntity) -> Unit
+    onTransactionClick: (TransactionEntity) -> Unit,
+    ownerName: String = "",
+    businessPhone: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -108,7 +111,7 @@ fun ReportsScreen(
 
     var selectedAnalyticsIndex by remember { mutableStateOf<Int?>(null) }
     var isExportingCsv by remember { mutableStateOf(false) }
-    var isExportingPdf by remember { mutableStateOf(false) }
+    var showPdfSheet by remember { mutableStateOf(false) }
 
     val customerMap = remember(customers) { customers.associateBy { it.id } }
 
@@ -680,7 +683,6 @@ fun ReportsScreen(
 
                     OutlinedButton(
                         onClick = {
-                            if (isExportingPdf) return@OutlinedButton
                             if (filteredTxns.isEmpty()) {
                                 Toast.makeText(
                                     context,
@@ -689,53 +691,8 @@ fun ReportsScreen(
                                 ).show()
                                 return@OutlinedButton
                             }
-                            isExportingPdf = true
-                            val reportRows = filteredTxns.map { txn ->
-                                ReportPdfRow(
-                                    dateString = BanglaUtils.formatDate(txn.date, isBangla = isBangla),
-                                    customerName = customerMap[txn.customerId]?.name
-                                        ?: if (isBangla) "কাস্টমার" else "Customer",
-                                    type = TransactionType.fromString(txn.type),
-                                    amount = txn.amount,
-                                    note = txn.note
-                                )
-                            }
-                            val reportData = ReportPdfData(
-                                businessName = businessName,
-                                khataName = khataName,
-                                periodLabel = exportPeriodLabel,
-                                generatedAt = BanglaUtils.formatDateTime(System.currentTimeMillis(), isBangla = isBangla),
-                                totalCredit = displayMetrics.credit,
-                                totalPayment = displayMetrics.payment,
-                                netBalance = displayMetrics.net,
-                                totalTransactions = filteredTxns.size,
-                                rows = reportRows
-                            )
-                            scope.launch {
-                                val file = withContext(Dispatchers.IO) {
-                                    ReportPdfGenerator.generateReportPdf(context, reportData, isBangla)
-                                }
-                                isExportingPdf = false
-                                if (file != null) {
-                                    val title = if (isBangla) "রিপোর্ট - $khataName" else "Report - $khataName"
-                                    val shared = ReportPdfGenerator.shareReportFile(context, file, title, isBangla)
-                                    if (!shared) {
-                                        Toast.makeText(
-                                            context,
-                                            if (isBangla) "PDF শেয়ার করা যায়নি" else "Could not share PDF report",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        if (isBangla) "PDF রিপোর্ট তৈরি করা যায়নি" else "Failed to generate PDF report",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
+                            showPdfSheet = true
                         },
-                        enabled = !isExportingPdf,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -743,16 +700,9 @@ fun ReportsScreen(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        if (isExportingPdf) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
+                        Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isBangla) "PDF রিপোর্ট" else "PDF Report", maxLines = 1)
+                        Text(if (isBangla) "PDF" else "PDF", maxLines = 1)
                     }
                 }
             }
@@ -834,6 +784,107 @@ fun ReportsScreen(
                 selectedPeriod = ReportPeriod.CUSTOM
                 selectedAnalyticsIndex = null
                 showCustomRangeDialog = false
+            }
+        )
+    }
+
+    if (showPdfSheet) {
+        val buildReportData = {
+            val reportRows = filteredTxns.map { txn ->
+                ReportPdfRow(
+                    dateString = BanglaUtils.formatDate(txn.date, isBangla = isBangla),
+                    customerName = customerMap[txn.customerId]?.name
+                        ?: if (isBangla) "কাস্টমার" else "Customer",
+                    type = TransactionType.fromString(txn.type),
+                    amount = txn.amount,
+                    note = txn.note
+                )
+            }
+            ReportPdfData(
+                businessName = businessName,
+                khataName = khataName,
+                periodLabel = exportPeriodLabel,
+                generatedAt = BanglaUtils.formatDateTime(System.currentTimeMillis(), isBangla = isBangla),
+                totalCredit = displayMetrics.credit,
+                totalPayment = displayMetrics.payment,
+                netBalance = displayMetrics.net,
+                totalTransactions = filteredTxns.size,
+                rows = reportRows,
+                ownerName = ownerName,
+                businessPhone = businessPhone
+            )
+        }
+
+        val countLabel = if (isBangla) {
+            "${BanglaUtils.toBanglaDigits(filteredTxns.size.toLong())}টি লেনদেন"
+        } else {
+            "${filteredTxns.size} transactions"
+        }
+
+        PdfActionBottomSheet(
+            title = if (isBangla) "রিপোর্ট PDF" else "Report PDF",
+            subtitle = "$exportPeriodLabel • $countLabel",
+            isBangla = isBangla,
+            onDismiss = { showPdfSheet = false },
+            onSharePdf = { useInkSaver ->
+                val reportData = buildReportData()
+                val file = withContext(Dispatchers.IO) {
+                    ReportPdfGenerator.generateReportPdf(
+                        context = context,
+                        report = reportData,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (file != null) {
+                    val title = if (isBangla) "রিপোর্ট - $khataName" else "Report - $khataName"
+                    val shared = ReportPdfGenerator.shareReportFile(context, file, title, isBangla)
+                    if (!shared) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "PDF শেয়ার করা যায়নি" else "Could not share PDF report",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    shared
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF রিপোর্ট তৈরি করা যায়নি" else "Failed to generate PDF report",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
+            },
+            onPrintPdf = { useInkSaver ->
+                val reportData = buildReportData()
+                val file = withContext(Dispatchers.IO) {
+                    ReportPdfGenerator.generateReportPdf(
+                        context = context,
+                        report = reportData,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (file != null) {
+                    val title = if (isBangla) "রিপোর্ট - $khataName" else "Report - $khataName"
+                    val printed = ReportPdfGenerator.printReportFile(context, file, title, isBangla)
+                    if (!printed) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "প্রিন্ট সার্ভিস চালু করা যায়নি" else "Could not open print preview",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    printed
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF রিপোর্ট তৈরি করা যায়নি" else "Failed to generate PDF report",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
             }
         )
     }

@@ -3,15 +3,14 @@ package com.example.domain.pdf
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.text.TextPaint
-import android.text.TextUtils
 import androidx.core.content.FileProvider
 import com.example.domain.model.ReportPdfData
+import com.example.domain.model.ReportPdfRow
 import com.example.domain.model.TransactionType
 import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
@@ -22,83 +21,140 @@ object ReportPdfGenerator {
 
     private const val PAGE_WIDTH = 595 // A4 width in points
     private const val PAGE_HEIGHT = 842 // A4 height in points
-    private const val MARGIN_H = 36f
-    private const val ROW_HEIGHT = 24f
+    private const val MARGIN_H = 34f
+    private const val CONTENT_W = PAGE_WIDTH - MARGIN_H * 2f
+    private const val MIN_ROW_HEIGHT = 24f
+    private const val TOTAL_ROW_HEIGHT = 28f
+    private const val TABLE_HEADER_HEIGHT = 25f
+    private const val BOTTOM_LIMIT = PAGE_HEIGHT - 54f
+    private const val MAX_PAGES = 50
     private const val TEMP_FILE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+
+    private const val FIRST_PAGE_TABLE_TOP = 240f
+    private const val CONT_PAGE_TABLE_TOP = 60f
+
+    private const val COL_DATE_X = MARGIN_H + 8f
+    private const val COL_DATE_W = 72f
+    private const val COL_CUST_X = MARGIN_H + 86f
+    private const val COL_CUST_W = 136f
+    private const val COL_TYPE_CX = MARGIN_H + 258f
+    private const val COL_NOTE_X = MARGIN_H + 298f
+    private const val COL_NOTE_W = 134f
+    private const val COL_AMT_RIGHT = PAGE_WIDTH - MARGIN_H - 8f
+    private const val COL_AMT_W = 84f
+
+    private data class MeasuredRow(
+        val row: ReportPdfRow,
+        val height: Float
+    )
+
+    private data class PageSlice(
+        val rows: List<MeasuredRow>,
+        val showTotalRow: Boolean,
+        val omittedCount: Int = 0
+    )
 
     fun generateReportPdf(
         context: Context,
         report: ReportPdfData,
-        isBangla: Boolean
+        isBangla: Boolean,
+        inkSaver: Boolean = false
     ): File? {
         val pdfDocument = PdfDocument()
         return try {
-            val rows = report.rows
-            var pageNumber = 1
-            var rowIndex = 0
-            val totalRows = rows.size
-
+            val fonts = PdfDesignSystem.loadFonts(context)
+            val palette = PdfDesignSystem.palette(inkSaver)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            val noteTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = fonts.regular
+                textSize = 8.5f
+                color = palette.textSecondary
+            }
 
-            while (rowIndex < totalRows || pageNumber == 1) {
+            val measuredRows = report.rows.map { row ->
+                val noteStr = row.note.ifBlank { "—" }
+                val wrappedH = PdfDesignSystem.measureWrappedHeight(noteStr, noteTextPaint, COL_NOTE_W, maxLines = 2)
+                val rowH = maxOf(MIN_ROW_HEIGHT, wrappedH + 10f)
+                MeasuredRow(row, rowH)
+            }
+
+            val pages = paginateRows(measuredRows)
+            val totalPages = pages.size
+
+            pages.forEachIndexed { index, slice ->
+                val pageNumber = index + 1
                 val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create()
                 val page = pdfDocument.startPage(pageInfo)
                 val canvas = page.canvas
 
-                canvas.drawColor(Color.WHITE)
+                canvas.drawColor(android.graphics.Color.WHITE)
 
-                var y: Float
-                if (pageNumber == 1) {
-                    y = drawFirstPageHeader(canvas, paint, bold, report, isBangla)
+                var y = if (pageNumber == 1) {
+                    drawFirstPageHeader(canvas, paint, fonts, palette, report, isBangla)
                 } else {
-                    y = drawContinuationHeader(canvas, paint, bold, report, isBangla)
+                    drawContinuationHeader(canvas, paint, fonts, palette, report, isBangla)
                 }
 
-                // Table column header
-                y = drawTableHeader(canvas, paint, bold, y, isBangla)
+                y = drawTableHeader(canvas, paint, fonts, palette, y, isBangla)
 
-                val bottomLimit = PAGE_HEIGHT - 56f
-                val maxPages = 50
-                val reserveNoticeSpace = if (pageNumber == maxPages) ROW_HEIGHT else 0f
-                if (totalRows == 0 && pageNumber == 1) {
-                    paint.color = Color.parseColor("#64748B")
-                    paint.typeface = Typeface.DEFAULT
+                if (measuredRows.isEmpty() && pageNumber == 1) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = palette.textMuted
+                    paint.typeface = fonts.regular
                     paint.textSize = 11f
                     paint.textAlign = Paint.Align.CENTER
                     val emptyMsg = if (isBangla) "নির্বাচিত সময়ে কোনো লেনদেন নেই" else "No transactions found for this period"
                     canvas.drawText(emptyMsg, PAGE_WIDTH / 2f, y + 36f, paint)
                 } else {
-                    var isEven = false
-                    while (rowIndex < totalRows && y + ROW_HEIGHT <= (bottomLimit - reserveNoticeSpace)) {
-                        val row = rows[rowIndex]
-                        drawTableRow(canvas, paint, bold, y, row, isEven, isBangla)
-                        y += ROW_HEIGHT
-                        rowIndex++
-                        isEven = !isEven
+                    slice.rows.forEachIndexed { rIdx, measured ->
+                        drawTableRow(
+                            canvas = canvas,
+                            paint = paint,
+                            fonts = fonts,
+                            noteTextPaint = noteTextPaint,
+                            palette = palette,
+                            y = y,
+                            measured = measured,
+                            isEven = rIdx % 2 == 1,
+                            isBangla = isBangla
+                        )
+                        y += measured.height
                     }
-                    if (pageNumber == maxPages && rowIndex < totalRows) {
-                        val remaining = totalRows - rowIndex
-                        paint.color = Color.parseColor("#B45309")
-                        paint.typeface = bold
-                        paint.textSize = 9.5f
+
+                    if (slice.showTotalRow && measuredRows.isNotEmpty()) {
+                        drawGrandTotalRow(canvas, paint, fonts, palette, y, report, isBangla)
+                        y += TOTAL_ROW_HEIGHT
+                    }
+
+                    if (slice.omittedCount > 0) {
+                        paint.style = Paint.Style.FILL
+                        paint.color = palette.warningText
+                        paint.typeface = fonts.bold
+                        paint.textSize = 9f
                         paint.textAlign = Paint.Align.CENTER
                         val notice = if (isBangla) {
-                            "নিরাপত্তা সীমার কারণে আরও ${BanglaUtils.toBanglaDigits(remaining.toLong())} টি লেনদেন দেখানো হয়নি (CSV ব্যবহার করুন)"
+                            "নিরাপত্তা সীমার কারণে আরও ${BanglaUtils.toBanglaDigits(slice.omittedCount.toLong())} টি লেনদেন দেখানো হয়নি (CSV ব্যবহার করুন)"
                         } else {
-                            "$remaining more transactions omitted due to page limit (export CSV for all rows)"
+                            "${slice.omittedCount} more transactions omitted due to page limit (export CSV for all rows)"
                         }
-                        canvas.drawText(notice, PAGE_WIDTH / 2f, y + 15.5f, paint)
+                        canvas.drawText(notice, PAGE_WIDTH / 2f, y + 16f, paint)
                     }
                 }
 
-                // Footer
-                drawFooter(canvas, paint, pageNumber, isBangla)
+                PdfDesignSystem.drawPageFooter(
+                    canvas = canvas,
+                    paint = paint,
+                    fonts = fonts,
+                    pageWidth = PAGE_WIDTH,
+                    footerY = PAGE_HEIGHT - 26f,
+                    marginH = MARGIN_H,
+                    leftText = if (isBangla) "টালি খাতা প্রো — অফলাইন আর্থিক রিপোর্ট" else "Tally Khata Pro — Offline Financial Report",
+                    pageNumber = pageNumber,
+                    totalPages = totalPages,
+                    palette = palette,
+                    isBangla = isBangla
+                )
                 pdfDocument.finishPage(page)
-                pageNumber++
-
-                // Safety cap against unexpected huge PDFs
-                if (pageNumber > maxPages) break
             }
 
             val outputDir = File(context.cacheDir, "reports").apply { mkdirs() }
@@ -120,88 +176,164 @@ object ReportPdfGenerator {
         }
     }
 
+    private fun paginateRows(rows: List<MeasuredRow>): List<PageSlice> {
+        if (rows.isEmpty()) return listOf(PageSlice(emptyList(), showTotalRow = false))
+        val slices = mutableListOf<PageSlice>()
+        var idx = 0
+        var pageNum = 1
+
+        while (idx < rows.size && pageNum <= MAX_PAGES) {
+            val startY = (if (pageNum == 1) FIRST_PAGE_TABLE_TOP else CONT_PAGE_TABLE_TOP) + TABLE_HEADER_HEIGHT
+            val reserveNotice = if (pageNum == MAX_PAGES) 22f else 0f
+            val pageRows = mutableListOf<MeasuredRow>()
+            var y = startY
+
+            while (idx < rows.size && y + rows[idx].height <= BOTTOM_LIMIT - reserveNotice) {
+                pageRows.add(rows[idx])
+                y += rows[idx].height
+                idx++
+            }
+
+            val isLastDataChunk = idx >= rows.size
+            if (isLastDataChunk) {
+                if (y + TOTAL_ROW_HEIGHT <= BOTTOM_LIMIT || pageNum == MAX_PAGES) {
+                    slices.add(PageSlice(pageRows, showTotalRow = (y + TOTAL_ROW_HEIGHT <= BOTTOM_LIMIT)))
+                    if (y + TOTAL_ROW_HEIGHT > BOTTOM_LIMIT && pageNum < MAX_PAGES) {
+                        slices.add(PageSlice(emptyList(), showTotalRow = true))
+                    }
+                } else {
+                    slices.add(PageSlice(pageRows, showTotalRow = false))
+                    slices.add(PageSlice(emptyList(), showTotalRow = true))
+                }
+            } else {
+                val omitted = if (pageNum == MAX_PAGES) rows.size - idx else 0
+                slices.add(PageSlice(pageRows, showTotalRow = false, omittedCount = omitted))
+            }
+            pageNum++
+        }
+
+        return slices
+    }
+
     private fun drawFirstPageHeader(
         canvas: Canvas,
         paint: Paint,
-        bold: Typeface,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
         report: ReportPdfData,
         isBangla: Boolean
     ): Float {
-        // Brand Emerald Teal banner
-        paint.color = Color.parseColor("#006A60")
+        // Brand banner
         paint.style = Paint.Style.FILL
-        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 88f, paint)
-
-        paint.color = Color.WHITE
-        paint.typeface = bold
-        paint.textSize = 20f
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(report.businessName.take(36), MARGIN_H, 40f, paint)
-
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = 11f
-        val subtitle = if (isBangla) {
-            "আর্থিক হিসাব রিপোর্ট — ${report.khataName.take(32)}"
-        } else {
-            "Financial Report — ${report.khataName.take(32)}"
+        paint.color = palette.headerBg
+        canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 92f, paint)
+        if (palette.inkSaver) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.4f
+            paint.color = palette.headerBorder
+            canvas.drawLine(0f, 92f, PAGE_WIDTH.toFloat(), 92f, paint)
         }
-        canvas.drawText(subtitle, MARGIN_H, 62f, paint)
+
+        paint.style = Paint.Style.FILL
+        paint.color = palette.headerText
+        paint.typeface = fonts.bold
+        paint.textSize = 19f
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(PdfDesignSystem.fitText(report.businessName, paint, 320f), MARGIN_H, 36f, paint)
+
+        paint.typeface = fonts.regular
+        paint.textSize = 10.5f
+        paint.color = palette.headerSubtext
+        val subtitle = if (isBangla) {
+            "আর্থিক হিসাব রিপোর্ট — ${report.khataName}"
+        } else {
+            "Financial Report — ${report.khataName}"
+        }
+        canvas.drawText(PdfDesignSystem.fitText(subtitle, paint, 320f), MARGIN_H, 56f, paint)
+
+        val shopMeta = buildList {
+            if (report.ownerName.isNotBlank()) add(report.ownerName.trim())
+            if (report.businessPhone.isNotBlank()) {
+                add((if (isBangla) "ফোন: " else "Ph: ") + report.businessPhone.trim())
+            }
+        }.joinToString("  •  ")
+        if (shopMeta.isNotEmpty()) {
+            paint.textSize = 9.5f
+            canvas.drawText(PdfDesignSystem.fitText(shopMeta, paint, 320f), MARGIN_H, 74f, paint)
+        }
 
         paint.textAlign = Paint.Align.RIGHT
-        paint.typeface = bold
-        paint.textSize = 12f
-        canvas.drawText(report.periodLabel, PAGE_WIDTH - MARGIN_H, 40f, paint)
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = 9.5f
-        val genLabel = if (isBangla) "তৈরির সময়: ${report.generatedAt}" else "Generated: ${report.generatedAt}"
-        canvas.drawText(genLabel, PAGE_WIDTH - MARGIN_H, 62f, paint)
+        paint.typeface = fonts.bold
+        paint.textSize = 11.5f
+        paint.color = palette.headerText
+        canvas.drawText(PdfDesignSystem.fitText(report.periodLabel, paint, 195f), PAGE_WIDTH - MARGIN_H, 38f, paint)
+        paint.typeface = fonts.regular
+        paint.textSize = 9f
+        paint.color = palette.headerSubtext
+        val genLabel = if (isBangla) "তৈরি: ${report.generatedAt}" else "Generated: ${report.generatedAt}"
+        canvas.drawText(PdfDesignSystem.fitText(genLabel, paint, 195f), PAGE_WIDTH - MARGIN_H, 58f, paint)
 
-        // Summary KPI strip (4 boxes)
+        // 4 KPI boxes
         val topY = 108f
-        val boxHeight = 58f
+        val boxHeight = 56f
         val gap = 10f
-        val totalW = PAGE_WIDTH - (MARGIN_H * 2)
-        val boxW = (totalW - gap * 3) / 4f
+        val boxW = (CONTENT_W - gap * 3f) / 4f
 
         val netColor = when {
-            report.netBalance > 0 -> "#006A60"
-            report.netBalance < 0 -> "#B91C1C"
-            else -> "#334155"
+            report.netBalance > 0L -> palette.creditText
+            report.netBalance < 0L -> palette.paymentText
+            else -> palette.textPrimary
         }
 
         drawSummaryBox(
-            canvas, paint, bold, MARGIN_H, topY, boxW, boxHeight,
+            canvas, paint, fonts, palette, MARGIN_H, topY, boxW, boxHeight,
             label = if (isBangla) "মোট পাওনা" else "Total Credit",
             value = BanglaUtils.formatTaka(report.totalCredit, isBangla = isBangla),
-            valueColor = "#006A60",
-            bgColor = "#F0FDFA"
+            valueColor = palette.creditText,
+            bgColor = palette.creditBg
         )
         drawSummaryBox(
-            canvas, paint, bold, MARGIN_H + (boxW + gap), topY, boxW, boxHeight,
+            canvas, paint, fonts, palette, MARGIN_H + (boxW + gap), topY, boxW, boxHeight,
             label = if (isBangla) "মোট জমা" else "Total Payment",
             value = BanglaUtils.formatTaka(report.totalPayment, isBangla = isBangla),
-            valueColor = "#B91C1C",
-            bgColor = "#FEF2F2"
+            valueColor = palette.paymentText,
+            bgColor = palette.paymentBg
         )
         drawSummaryBox(
-            canvas, paint, bold, MARGIN_H + (boxW + gap) * 2, topY, boxW, boxHeight,
+            canvas, paint, fonts, palette, MARGIN_H + (boxW + gap) * 2f, topY, boxW, boxHeight,
             label = if (isBangla) "নিট বাকি" else "Net Balance",
             value = BanglaUtils.formatTaka(report.netBalance, isBangla = isBangla),
             valueColor = netColor,
-            bgColor = "#F8FAFC"
+            bgColor = palette.surfaceAlt
         )
         drawSummaryBox(
-            canvas, paint, bold, MARGIN_H + (boxW + gap) * 3, topY, boxW, boxHeight,
+            canvas, paint, fonts, palette, MARGIN_H + (boxW + gap) * 3f, topY, boxW, boxHeight,
             label = if (isBangla) "মোট লেনদেন" else "Transactions",
             value = if (isBangla) BanglaUtils.toBanglaDigits(report.totalTransactions.toLong()) else report.totalTransactions.toString(),
-            valueColor = "#0F172A",
-            bgColor = "#F8FAFC"
+            valueColor = palette.textPrimary,
+            bgColor = palette.surfaceAlt
         )
 
-        val sectionY = topY + boxHeight + 26f
-        paint.color = Color.parseColor("#0F172A")
-        paint.typeface = bold
-        paint.textSize = 12f
+        // Proportional Credit vs Payment visual ratio bar
+        val barTopY = topY + boxHeight + 14f
+        val afterBarY = PdfDesignSystem.drawRatioBar(
+            canvas = canvas,
+            paint = paint,
+            fonts = fonts,
+            x = MARGIN_H,
+            y = barTopY,
+            w = CONTENT_W,
+            creditAmount = report.totalCredit,
+            paymentAmount = report.totalPayment,
+            palette = palette,
+            isBangla = isBangla
+        )
+
+        val sectionY = afterBarY + 14f
+        paint.style = Paint.Style.FILL
+        paint.color = palette.textPrimary
+        paint.typeface = fonts.bold
+        paint.textSize = 11.5f
         paint.textAlign = Paint.Align.LEFT
         canvas.drawText(
             if (isBangla) "লেনদেনের বিস্তারিত বিবরণ" else "Transaction Details",
@@ -210,189 +342,238 @@ object ReportPdfGenerator {
             paint
         )
 
-        return sectionY + 10f
+        return FIRST_PAGE_TABLE_TOP
     }
 
     private fun drawContinuationHeader(
         canvas: Canvas,
         paint: Paint,
-        bold: Typeface,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
         report: ReportPdfData,
         isBangla: Boolean
     ): Float {
-        paint.color = Color.parseColor("#006A60")
         paint.style = Paint.Style.FILL
+        paint.color = palette.headerBg
         canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 44f, paint)
+        if (palette.inkSaver) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f
+            paint.color = palette.headerBorder
+            canvas.drawLine(0f, 44f, PAGE_WIDTH.toFloat(), 44f, paint)
+        }
 
-        paint.color = Color.WHITE
-        paint.typeface = bold
-        paint.textSize = 12f
+        paint.style = Paint.Style.FILL
+        paint.color = palette.headerText
+        paint.typeface = fonts.bold
+        paint.textSize = 11.5f
         paint.textAlign = Paint.Align.LEFT
         val rightLabel = if (isBangla) "লেনদেনের তালিকা (চলমান)" else "Transactions (cont.)"
-        val rightLabelW = paint.measureText(rightLabel)
-        val availLeftW = (PAGE_WIDTH - MARGIN_H * 2) - rightLabelW - 16f
-        canvas.drawText(fitText("${report.businessName} — ${report.periodLabel}", paint, availLeftW), MARGIN_H, 27f, paint)
+        val rightW = paint.measureText(rightLabel)
+        canvas.drawText(
+            PdfDesignSystem.fitText("${report.businessName} — ${report.periodLabel}", paint, CONTENT_W - rightW - 16f),
+            MARGIN_H,
+            27f,
+            paint
+        )
         paint.textAlign = Paint.Align.RIGHT
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = 10f
+        paint.typeface = fonts.regular
+        paint.textSize = 9.5f
+        paint.color = palette.headerSubtext
         canvas.drawText(rightLabel, PAGE_WIDTH - MARGIN_H, 27f, paint)
-        return 62f
+        return CONT_PAGE_TABLE_TOP
     }
 
     private fun drawSummaryBox(
         canvas: Canvas,
         paint: Paint,
-        bold: Typeface,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
         x: Float,
         y: Float,
         w: Float,
         h: Float,
         label: String,
         value: String,
-        valueColor: String,
-        bgColor: String
+        valueColor: Int,
+        bgColor: Int
     ) {
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor(bgColor)
+        paint.color = bgColor
         canvas.drawRoundRect(x, y, x + w, y + h, 8f, 8f, paint)
 
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 1f
-        paint.color = Color.parseColor("#E2E8F0")
+        paint.strokeWidth = 0.9f
+        paint.color = palette.border
         canvas.drawRoundRect(x, y, x + w, y + h, 8f, 8f, paint)
 
         val maxTextW = (w - 16f).coerceAtLeast(10f)
-
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = 9.5f
-        paint.color = Color.parseColor("#64748B")
-        canvas.drawText(fitText(label, paint, maxTextW), x + 8f, y + 20f, paint)
+        paint.typeface = fonts.regular
+        paint.textSize = 9f
+        paint.color = palette.textMuted
+        canvas.drawText(PdfDesignSystem.fitText(label, paint, maxTextW), x + 8f, y + 20f, paint)
 
-        paint.typeface = bold
+        paint.typeface = fonts.bold
         paint.textSize = 12f
-        paint.color = Color.parseColor(valueColor)
-        if (paint.measureText(value) > maxTextW) {
-            paint.textSize = 10f
-        }
-        canvas.drawText(fitText(value, paint, maxTextW), x + 8f, y + 43f, paint)
+        paint.color = valueColor
+        if (paint.measureText(value) > maxTextW) paint.textSize = 10f
+        canvas.drawText(PdfDesignSystem.fitText(value, paint, maxTextW), x + 8f, y + 41f, paint)
     }
 
     private fun drawTableHeader(
         canvas: Canvas,
         paint: Paint,
-        bold: Typeface,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
         y: Float,
         isBangla: Boolean
     ): Float {
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#E2E8F0")
-        canvas.drawRect(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + 24f, paint)
+        paint.color = palette.tableHeaderBg
+        canvas.drawRect(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + TABLE_HEADER_HEIGHT, paint)
 
-        paint.color = Color.parseColor("#1E293B")
-        paint.typeface = bold
-        paint.textSize = 9.5f
-
+        paint.color = palette.tableHeaderText
+        paint.typeface = fonts.bold
+        paint.textSize = 9f
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(if (isBangla) "তারিখ" else "Date", MARGIN_H + 8f, y + 15.5f, paint)
-        canvas.drawText(if (isBangla) "কাস্টমার" else "Customer", MARGIN_H + 92f, y + 15.5f, paint)
-        canvas.drawText(if (isBangla) "ধরন" else "Type", MARGIN_H + 245f, y + 15.5f, paint)
-        canvas.drawText(if (isBangla) "বিবরণ" else "Note", MARGIN_H + 310f, y + 15.5f, paint)
+        canvas.drawText(if (isBangla) "তারিখ" else "Date", COL_DATE_X, y + 16f, paint)
+        canvas.drawText(if (isBangla) "কাস্টমার" else "Customer", COL_CUST_X, y + 16f, paint)
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(if (isBangla) "ধরন" else "Type", COL_TYPE_CX, y + 16f, paint)
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(if (isBangla) "বিবরণ" else "Note", COL_NOTE_X, y + 16f, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(if (isBangla) "পরিমাণ" else "Amount", PAGE_WIDTH - MARGIN_H - 8f, y + 15.5f, paint)
+        canvas.drawText(if (isBangla) "পরিমাণ" else "Amount", COL_AMT_RIGHT, y + 16f, paint)
 
-        return y + 24f
+        return y + TABLE_HEADER_HEIGHT
     }
 
     private fun drawTableRow(
         canvas: Canvas,
         paint: Paint,
-        bold: Typeface,
+        fonts: PdfDesignSystem.PdfFonts,
+        noteTextPaint: TextPaint,
+        palette: PdfDesignSystem.PdfPalette,
         y: Float,
-        row: com.example.domain.model.ReportPdfRow,
+        measured: MeasuredRow,
         isEven: Boolean,
         isBangla: Boolean
     ) {
+        val row = measured.row
+        val h = measured.height
+        val centerY = y + h / 2f
+
         if (isEven) {
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#F8FAFC")
-            canvas.drawRect(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + ROW_HEIGHT, paint)
+            paint.color = palette.surfaceAlt
+            canvas.drawRect(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + h, paint)
         }
 
         paint.style = Paint.Style.FILL
-        paint.textSize = 9f
-        paint.typeface = Typeface.DEFAULT
+        paint.textSize = 8.5f
+        paint.typeface = fonts.regular
         paint.textAlign = Paint.Align.LEFT
-        paint.color = Color.parseColor("#334155")
-        canvas.drawText(fitText(row.dateString, paint, 78f), MARGIN_H + 8f, y + 15.5f, paint)
+        paint.color = palette.textSecondary
+        canvas.drawText(PdfDesignSystem.fitText(row.dateString, paint, COL_DATE_W), COL_DATE_X, centerY + 3f, paint)
 
-        paint.color = Color.parseColor("#0F172A")
-        canvas.drawText(fitText(row.customerName, paint, 146f), MARGIN_H + 92f, y + 15.5f, paint)
+        paint.color = palette.textPrimary
+        paint.typeface = fonts.bold
+        canvas.drawText(PdfDesignSystem.fitText(row.customerName, paint, COL_CUST_W), COL_CUST_X, centerY + 3f, paint)
 
         val isCredit = row.type == TransactionType.CREDIT
-        paint.typeface = bold
-        paint.color = Color.parseColor(if (isCredit) "#006A60" else "#B91C1C")
         val typeText = if (isCredit) {
             if (isBangla) "পাওনা" else "Credit"
         } else {
             if (isBangla) "জমা" else "Payment"
         }
-        canvas.drawText(fitText(typeText, paint, 58f), MARGIN_H + 245f, y + 15.5f, paint)
+        PdfDesignSystem.drawPillBadge(
+            canvas = canvas,
+            paint = paint,
+            bold = fonts.bold,
+            text = typeText,
+            centerX = COL_TYPE_CX,
+            centerY = centerY,
+            textColor = if (isCredit) palette.creditText else palette.paymentText,
+            bgColor = if (isCredit) palette.creditBg else palette.paymentBg,
+            borderColor = if (isCredit) palette.creditBorder else palette.paymentBorder,
+            height = 14f,
+            paddingH = 6f,
+            fontSize = 7.5f,
+            maxWidth = 60f
+        )
 
-        paint.typeface = Typeface.DEFAULT
-        paint.color = Color.parseColor("#64748B")
-        canvas.drawText(fitText(row.note.ifEmpty { "—" }, paint, 122f), MARGIN_H + 310f, y + 15.5f, paint)
+        val noteStr = row.note.ifBlank { "—" }
+        val noteH = PdfDesignSystem.measureWrappedHeight(noteStr, noteTextPaint, COL_NOTE_W, maxLines = 2)
+        val noteTopY = y + (h - noteH) / 2f
+        PdfDesignSystem.drawWrappedText(canvas, noteStr, noteTextPaint, COL_NOTE_X, noteTopY, COL_NOTE_W, maxLines = 2)
 
-        paint.typeface = bold
-        paint.color = Color.parseColor(if (isCredit) "#006A60" else "#B91C1C")
+        paint.style = Paint.Style.FILL
+        paint.typeface = fonts.bold
+        paint.textSize = 9f
+        paint.color = if (isCredit) palette.creditText else palette.paymentText
         paint.textAlign = Paint.Align.RIGHT
         val prefix = if (isCredit) "+" else "−"
         val amtText = "$prefix${BanglaUtils.formatTaka(row.amount, isBangla = isBangla)}"
-        canvas.drawText(
-            fitText(amtText, paint, 82f),
-            PAGE_WIDTH - MARGIN_H - 8f,
-            y + 15.5f,
-            paint
-        )
+        canvas.drawText(PdfDesignSystem.fitText(amtText, paint, COL_AMT_W), COL_AMT_RIGHT, centerY + 3f, paint)
 
-        // Subtle row divider
-        paint.color = Color.parseColor("#E2E8F0")
-        paint.strokeWidth = 0.6f
-        canvas.drawLine(MARGIN_H, y + ROW_HEIGHT, PAGE_WIDTH - MARGIN_H, y + ROW_HEIGHT, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = palette.divider
+        paint.strokeWidth = 0.55f
+        canvas.drawLine(MARGIN_H, y + h, PAGE_WIDTH - MARGIN_H, y + h, paint)
     }
 
-    private fun drawFooter(
+    private fun drawGrandTotalRow(
         canvas: Canvas,
         paint: Paint,
-        pageNumber: Int,
+        fonts: PdfDesignSystem.PdfFonts,
+        palette: PdfDesignSystem.PdfPalette,
+        y: Float,
+        report: ReportPdfData,
         isBangla: Boolean
     ) {
-        val footerY = PAGE_HEIGHT - 28f
+        val rect = RectF(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y + TOTAL_ROW_HEIGHT)
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#94A3B8")
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = 9f
+        paint.color = palette.grandTotalBg
+        canvas.drawRect(rect, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.color = palette.brand
+        paint.strokeWidth = 1f
+        canvas.drawLine(MARGIN_H, y, PAGE_WIDTH - MARGIN_H, y, paint)
+        canvas.drawLine(MARGIN_H, y + TOTAL_ROW_HEIGHT, PAGE_WIDTH - MARGIN_H, y + TOTAL_ROW_HEIGHT, paint)
+
+        val textY = y + 18f
+        paint.style = Paint.Style.FILL
+        paint.typeface = fonts.bold
+        paint.textSize = 9.5f
+        paint.color = palette.textPrimary
         paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(if (isBangla) "সর্বমোট (Grand Total)" else "Grand Total", COL_DATE_X, textY, paint)
+
+        paint.textSize = 8.5f
+        paint.color = palette.creditText
+        val crText = (if (isBangla) "পাওনা: " else "Credit: ") + BanglaUtils.formatTaka(report.totalCredit, isBangla = isBangla)
+        canvas.drawText(crText, COL_CUST_X + 20f, textY, paint)
+
+        paint.color = palette.paymentText
+        val pyText = (if (isBangla) "জমা: " else "Paid: ") + BanglaUtils.formatTaka(report.totalPayment, isBangla = isBangla)
+        canvas.drawText(pyText, COL_NOTE_X - 10f, textY, paint)
+
+        paint.textAlign = Paint.Align.RIGHT
+        paint.textSize = 9.5f
+        paint.color = when {
+            report.netBalance > 0L -> palette.creditText
+            report.netBalance < 0L -> palette.paymentText
+            else -> palette.textPrimary
+        }
         canvas.drawText(
-            if (isBangla) "টালি খাতা প্রো — অফলাইন আর্থিক রিপোর্ট" else "Tally Khata Pro — Offline Financial Report",
-            MARGIN_H,
-            footerY,
+            PdfDesignSystem.fitText(BanglaUtils.formatTaka(report.netBalance, isBangla = isBangla), paint, COL_AMT_W + 10f),
+            COL_AMT_RIGHT,
+            textY,
             paint
         )
-        paint.textAlign = Paint.Align.RIGHT
-        val pageStr = if (isBangla) {
-            "পৃষ্ঠা ${BanglaUtils.toBanglaDigits(pageNumber.toLong())}"
-        } else {
-            "Page $pageNumber"
-        }
-        canvas.drawText(pageStr, PAGE_WIDTH - MARGIN_H, footerY, paint)
-    }
-
-    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
-        if (maxWidth <= 0f) return ""
-        val tp = TextPaint(paint)
-        return TextUtils.ellipsize(text, tp, maxWidth, TextUtils.TruncateAt.END).toString()
     }
 
     fun shareReportFile(context: Context, file: File, title: String, isBangla: Boolean): Boolean {
@@ -427,6 +608,11 @@ object ReportPdfGenerator {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun printReportFile(context: Context, file: File, title: String, isBangla: Boolean): Boolean {
+        val reportsDir = File(context.cacheDir, "reports")
+        return PdfDesignSystem.printPdfFile(context, file, reportsDir, title, isBangla)
     }
 
     private fun cleanupOldCacheFiles(dir: File) {

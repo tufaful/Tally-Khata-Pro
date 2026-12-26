@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,15 +76,19 @@ import androidx.compose.ui.unit.sp
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
+import com.example.domain.pdf.CustomerStatementPdfGenerator
 import com.example.domain.scheduler.ReminderNotificationScheduler
 import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AmountText
 import com.example.ui.common.EmptyStateView
 import com.example.ui.common.LedgerSectionHeader
+import com.example.ui.common.PdfActionBottomSheet
 import com.example.ui.common.TransactionRow
 import com.example.ui.theme.TABULAR_NUMS
 import com.example.ui.theme.TallyTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,7 +105,10 @@ fun CustomerDetailScreen(
     onTransactionClick: (TransactionEntity) -> Unit,
     onUpdateCustomer: (CustomerEntity) -> Unit,
     onDeleteCustomer: (Long) -> Unit,
-    onAddReminder: (customerId: Long, dateTime: Long, note: String) -> Unit
+    onAddReminder: (customerId: Long, dateTime: Long, note: String) -> Unit,
+    khataName: String = "",
+    ownerName: String = "",
+    businessPhone: String = ""
 ) {
     val context = LocalContext.current
     val isBangla = language == AppLanguage.BANGLA
@@ -108,6 +116,7 @@ fun CustomerDetailScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
+    var showStatementSheet by remember { mutableStateOf(false) }
 
     val colors = TallyTheme.colors
     val isDue = customer.currentBalance > 0
@@ -423,6 +432,15 @@ fun CustomerDetailScreen(
                                     ).show()
                                 }
                             },
+                            modifier = Modifier.weight(1f)
+                        )
+                        CustomerActionTile(
+                            icon = Icons.Outlined.PictureAsPdf,
+                            label = if (isBangla) "পিডিএফ" else "PDF",
+                            iconTint = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                            testTag = "btn_statement_customer",
+                            onClick = { showStatementSheet = true },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -778,6 +796,108 @@ fun CustomerDetailScreen(
             }
         )
     }
+
+    if (showStatementSheet) {
+        val safeKhataName = khataName.ifBlank { if (isBangla) "খাতা" else "Ledger" }
+        val countLabel = if (isBangla) {
+            "${BanglaUtils.toBanglaDigits(transactions.size.toLong())}টি লেনদেন"
+        } else {
+            "${transactions.size} transactions"
+        }
+
+        PdfActionBottomSheet(
+            title = if (isBangla) "কাস্টমার স্টেটমেন্ট PDF" else "Customer Statement PDF",
+            subtitle = "${customer.name} • $countLabel",
+            isBangla = isBangla,
+            onDismiss = { showStatementSheet = false },
+            onSharePdf = { useInkSaver ->
+                val file = withContext(Dispatchers.IO) {
+                    val statementData = CustomerStatementPdfGenerator.buildStatementData(
+                        businessName = businessName,
+                        ownerName = ownerName,
+                        businessPhone = businessPhone,
+                        khataName = safeKhataName,
+                        customer = customer,
+                        transactions = transactions,
+                        generatedAt = BanglaUtils.formatDateTime(System.currentTimeMillis(), isBangla = isBangla),
+                        isBangla = isBangla
+                    )
+                    CustomerStatementPdfGenerator.generateStatementPdf(
+                        context = context,
+                        statement = statementData,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (file != null) {
+                    val shared = CustomerStatementPdfGenerator.shareStatementFile(
+                        context = context,
+                        file = file,
+                        customerName = customer.name,
+                        isBangla = isBangla
+                    )
+                    if (!shared) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "স্টেটমেন্ট শেয়ার করা যায়নি" else "Could not share statement PDF",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    shared
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF স্টেটমেন্ট তৈরি করা যায়নি" else "Failed to generate statement PDF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
+            },
+            onPrintPdf = { useInkSaver ->
+                val file = withContext(Dispatchers.IO) {
+                    val statementData = CustomerStatementPdfGenerator.buildStatementData(
+                        businessName = businessName,
+                        ownerName = ownerName,
+                        businessPhone = businessPhone,
+                        khataName = safeKhataName,
+                        customer = customer,
+                        transactions = transactions,
+                        generatedAt = BanglaUtils.formatDateTime(System.currentTimeMillis(), isBangla = isBangla),
+                        isBangla = isBangla
+                    )
+                    CustomerStatementPdfGenerator.generateStatementPdf(
+                        context = context,
+                        statement = statementData,
+                        isBangla = isBangla,
+                        inkSaver = useInkSaver
+                    )
+                }
+                if (file != null) {
+                    val printed = CustomerStatementPdfGenerator.printStatementFile(
+                        context = context,
+                        file = file,
+                        customerName = customer.name,
+                        isBangla = isBangla
+                    )
+                    if (!printed) {
+                        Toast.makeText(
+                            context,
+                            if (isBangla) "প্রিন্ট সার্ভিস চালু করা যায়নি" else "Could not open print preview",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    printed
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "PDF স্টেটমেন্ট তৈরি করা যায়নি" else "Failed to generate statement PDF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    false
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -792,6 +912,7 @@ private fun CustomerActionTile(
 ) {
     Column(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(12.dp))
             .clickable { onClick() }
             .testTag(testTag)
@@ -801,7 +922,7 @@ private fun CustomerActionTile(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(containerColor),
             contentAlignment = Alignment.Center
@@ -810,13 +931,13 @@ private fun CustomerActionTile(
                 imageVector = icon,
                 contentDescription = label,
                 tint = iconTint,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

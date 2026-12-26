@@ -1043,7 +1043,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             currentBalance = transaction.newBalance,
             note = transaction.note,
             category = transaction.category,
-            attachmentUri = transaction.attachmentUri
+            attachmentUri = transaction.attachmentUri,
+            ownerName = ownerName.value,
+            businessPhone = phone.value,
+            quantity = transaction.quantity,
+            unitPrice = transaction.unitPrice,
+            discount = transaction.discount
         )
     }
 }
