@@ -61,7 +61,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -105,7 +104,11 @@ jobs:
             echo "::error::Missing GitHub Secrets! Add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-upload-key.jks"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/release-upload-key.jks"
+          if [ ! -s "$RUNNER_TEMP/release-upload-key.jks" ]; then
+            echo "::error::Decoded release keystore is empty. Verify the KEYSTORE_BASE64 secret value."
+            exit 1
+          fi
           chmod 600 "$RUNNER_TEMP/release-upload-key.jks"
 
       - name: Build Signed Release APK and AAB
