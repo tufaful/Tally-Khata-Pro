@@ -82,6 +82,8 @@ fun VoiceEntryDialog(
     customers: List<CustomerEntity>,
     language: AppLanguage,
     onDismiss: () -> Unit,
+    onBeforeExternalLaunch: () -> Unit = {},
+    onExternalLaunchAborted: () -> Unit = {},
     onSaveTransaction: (customerId: Long, type: TransactionType, amount: Long, note: String) -> Unit
 ) {
     val context = LocalContext.current
@@ -187,6 +189,7 @@ fun VoiceEntryDialog(
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
                             .clickable {
+                                onBeforeExternalLaunch()
                                 try {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                         putExtra(
@@ -207,13 +210,25 @@ fun VoiceEntryDialog(
                                         )
                                     }
                                     speechLauncher.launch(intent)
-                                } catch (_: Exception) {
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    onExternalLaunchAborted()
                                     Toast.makeText(
                                         context,
                                         if (isBangla) {
                                             "এই ডিভাইসে ভয়েস রিকগনিশন পাওয়া যায়নি। নিচে লিখে বা উদাহরণে ট্যাপ করুন।"
                                         } else {
                                             "Speech recognition is unavailable on this device. Please type or tap a sample below."
+                                        },
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } catch (_: SecurityException) {
+                                    onExternalLaunchAborted()
+                                    Toast.makeText(
+                                        context,
+                                        if (isBangla) {
+                                            "ভয়েস রিকগনিশন চালানোর অনুমতি নেই। নিচে লিখে ব্যবহার করুন।"
+                                        } else {
+                                            "Permission denied for speech recognition. Please type instead."
                                         },
                                         Toast.LENGTH_LONG
                                     ).show()

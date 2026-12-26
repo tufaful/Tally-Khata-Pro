@@ -89,7 +89,9 @@ fun BackupScreen(
     onImportBackup: (uri: Uri, onPreview: (BackupPreviewInfo) -> Unit, onError: () -> Unit) -> Unit = { _, _, _ -> },
     onDeleteBackup: (BackupEntity) -> Unit,
     onSetAutoBackup: (AutoBackupSchedule) -> Unit,
-    onRefreshBackups: () -> Unit = {}
+    onRefreshBackups: () -> Unit = {},
+    onBeforeExternalLaunch: () -> Unit = {},
+    onExternalLaunchAborted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -224,7 +226,28 @@ fun BackupScreen(
                                 Text(if (isBangla) "ব্যাকআপ নিন" else "Backup Now", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
-                                onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                                onClick = {
+                                    onBeforeExternalLaunch()
+                                    try {
+                                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                                    } catch (_: android.content.ActivityNotFoundException) {
+                                        onExternalLaunchAborted()
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "ফাইল বাছাই করার কোনো অ্যাপ পাওয়া যায়নি"
+                                            else "No file picker app available",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } catch (_: SecurityException) {
+                                        onExternalLaunchAborted()
+                                        Toast.makeText(
+                                            context,
+                                            if (isBangla) "ফাইল খোলার অনুমতি নেই"
+                                            else "Permission denied while opening file picker",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                 modifier = Modifier

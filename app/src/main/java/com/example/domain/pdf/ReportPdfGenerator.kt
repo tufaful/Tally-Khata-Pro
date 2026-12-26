@@ -419,7 +419,9 @@ object ReportPdfGenerator {
                 intent,
                 if (isBangla) "রিপোর্ট শেয়ার করুন" else "Share Report"
             )
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is android.app.Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(chooser)
             true
         } catch (_: Exception) {

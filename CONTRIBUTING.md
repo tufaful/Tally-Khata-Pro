@@ -15,7 +15,7 @@ Thank you for your interest in contributing to **TallyKhata Pro**!
 
 - Follow standard Kotlin and Jetpack Compose Material 3 conventions using `MaterialTheme.colorScheme` and `TallyTheme.colors` (including `onCredit`/`onPayment` for accessible dark-mode contrast) instead of hardcoded colors.
 - Keep UI labels cleanly separated by selected language (Bangla or English) using the bundled Hind Siliguri typography, and ensure interactive controls preserve at least a `48.dp` touch target.
-- Keep `MainActivity` extending `FragmentActivity` to preserve `BiometricPrompt` compatibility alongside lifecycle-aware locking.
+- Keep `MainActivity` extending `FragmentActivity` with an explicit `androidx.fragment:fragment` (`>= 1.3.0`) dependency so `BiometricPrompt` and `ActivityResultRegistry` 32-bit request codes coexist safely without crashes; use the one-shot auto-lock suppression hooks when launching external pickers or system intents.
 - Avoid unsafe non-null assertions (`!!`) and surface actionable feedback (such as a `Toast` or snackbar) instead of silently swallowing user-facing errors.
 - Keep all business data strictly offline and privacy-first; never add trackers or hardcode secrets.
 - Update or add unit/Robolectric tests when changing business logic, Room queries, backup serialization, or security helpers.

@@ -666,7 +666,9 @@ fun TallyApp(
                         }
                     },
                     onSetAutoBackup = { schedule -> viewModel.setAutoBackup(schedule) },
-                    onRefreshBackups = { viewModel.syncBackups() }
+                    onRefreshBackups = { viewModel.syncBackups() },
+                    onBeforeExternalLaunch = { viewModel.suppressNextAutoLock() },
+                    onExternalLaunchAborted = { viewModel.clearAutoLockSuppression() }
                 )
             }
 
@@ -838,6 +840,8 @@ fun TallyApp(
             customers = rawCustomers,
             language = safeLanguage,
             onDismiss = { showVoiceDialog = false },
+            onBeforeExternalLaunch = { viewModel.suppressNextAutoLock() },
+            onExternalLaunchAborted = { viewModel.clearAutoLockSuppression() },
             onSaveTransaction = { custId, txnType, amount, note ->
                 viewModel.createTransaction(
                     customerId = custId,

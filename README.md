@@ -48,9 +48,9 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 | **Customer Credit Ledger** | Keep detailed records of balances, contact numbers, transaction history, and custom notes. |
 | **Smart Voice Entry** | Speech-to-text input supporting Bangla/English phrases, word amounts (including lakh), comma-formatted numbers, searchable customer picker, and safe confirmation review. |
 | **Built-in Calculator** | Quick inline arithmetic and itemized `Qty × Price − Discount` calculation with proper rounding and comma support. |
-| **Digital Memo & Voucher** | One-tap digital PDF receipt generation with ellipsized layout, post-save snackbar shortcut, and instant sharing with fallback handling when a customer phone number is absent. |
+| **Digital Memo & Voucher** | One-tap digital PDF receipt generation with ellipsized layout (embedding attached receipt photos on a dedicated Page 2 when present), post-save snackbar shortcut, and instant sharing with fallback handling when a customer phone number is absent. |
 | **Dedicated PDF & CSV Reports** | Multi-page A4 PDF report template (`ReportPdfGenerator`) with KPI summary cards and 50-page truncation notice, segmented All/Due/Paid tabs, custom date-range picker with fast month/year dropdowns & quick presets (7/30 days, last year), and formula-safe CSV export. |
-| **Receipt Photo Attachments** | Zero-permission Android Photo Picker (`PickVisualMedia`), app-private storage with collision-safe filenames, EXIF orientation correction, error-state preview, and automatic orphan cleanup. |
+| **Receipt Photo Attachments** | Zero-permission Android Photo Picker (`PickVisualMedia`) with safe ordered fallbacks (`GetContent`, `ACTION_PICK`, `OpenDocument`), MIME-accurate app-private storage (25 MB cap), `ImageDecoder` (API 28+ for HEIC/HEIF/AVIF/WebP/PNG/JPEG) + `BitmapFactory` fallback, zoomable preview with specific error diagnostics/retry, `FileProvider` external gallery option, and automatic orphan cleanup. |
 | **Due Payment Reminders** | Local scheduled notification alerts with future-time validation, reboot rescheduling, automatic rescheduling on backup restore, and cross-khata customer deep-linking. |
 | **Interactive Charts** | Animated credit and payment bar charts with chronological day buckets, compact month labels, TalkBack semantics, and virtualized report lists. |
 | **Recycle Bin (Trash)** | Soft-delete protection isolating trashed customers' transactions and reminders from active views, allowing 30-day recovery or permanent cleanup of associated attachments and reminders. |
@@ -119,7 +119,7 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
    ```bash
    ./gradlew :app:testDebugUnitTest
    ```
-   This runs all local JVM and Robolectric test suites (`EditTransactionTest`, `SecurityAndOptimizationTest`, `SecurityUtilsUnitTest`, `VoiceTransactionParserUnitTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`).
+   This runs all local JVM and Robolectric test suites (`ReceiptPickerRobolectricTest`, `ReceiptAttachmentViewRobolectricTest`, `EditTransactionTest`, `SecurityAndOptimizationTest`, `SecurityUtilsUnitTest`, `VoiceTransactionParserUnitTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`).
 
 > **Note:** An `.env.example` placeholder file is included in the repository root for the Secrets Gradle Plugin; no API keys are required because the app runs completely offline.
 
@@ -133,7 +133,7 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) with Clean Unidirectional Data Flow
 - **Local Persistence:** [Room Database 2.7](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs and atomic `withTransaction` operations
 - **Preferences:** [Jetpack DataStore 1.1](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences, pinned khatas & security states
-- **Authentication:** [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) (`BiometricPrompt`) alongside PBKDF2-HMAC-SHA256 PIN verification
+- **Authentication:** [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) (`BiometricPrompt`) paired with explicit `androidx.fragment:fragment` (`1.8.6`) for modern `ActivityResultRegistry` compatibility, alongside PBKDF2-HMAC-SHA256 PIN verification
 - **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, `Dispatchers.IO`, `Dispatchers.Default`)
 - **Testing:** JUnit 4, Kotlinx Coroutines Test, Robolectric & Roborazzi
 - **Build System:** Gradle (Kotlin DSL - `.gradle.kts`), AGP 9.1+, KSP, and R8 code/resource shrinking for release builds
@@ -157,15 +157,15 @@ app/src/main/
 │   │   ├── csv/                   # CsvExportHelper with spreadsheet formula injection protection
 │   │   ├── model/                 # Domain models, enums (AppLanguage, AppThemeMode) & summaries
 │   │   ├── parser/                # VoiceTransactionParser for Bangla/English voice entries (digits, lakh, safe matching)
-│   │   ├── pdf/                   # ReceiptPdfGenerator (slips) & ReportPdfGenerator (multi-page A4 reports)
+│   │   ├── pdf/                   # ReceiptPdfGenerator (slips + Page 2 photo) & ReportPdfGenerator (multi-page A4 reports)
 │   │   ├── scheduler/             # Reminder & auto-backup alarm schedulers and boot receiver
 │   │   ├── security/              # PBKDF2 hashing, phone/filename sanitizers & path verifiers
-│   │   ├── storage/               # AttachmentStorageManager for app-private photos & orphan cleanup
+│   │   ├── storage/               # AttachmentStorageManager (ImageDecoder/BitmapFactory decoding, FileProvider & cleanup)
 │   │   └── utils/                 # BanglaUtils for numeral/currency formatting & localization
 │   ├── ui/
 │   │   ├── audit/                 # AuditLogScreen for ledger change history
 │   │   ├── backup/                # BackupScreen & AutoRestoreBackupDialog
-│   │   ├── common/                # Shared M3 headers, ledger rows, EXIF-aware AttachmentImage & empty states
+│   │   ├── common/                # Shared M3 headers, ledger rows, safe image picker, zoomable AttachmentImage & empty states
 │   │   ├── customer/              # Customer list, detail ledger view & AddCustomerDialog
 │   │   ├── home/                  # Dashboard summary cards, quick actions & animated 7-day chart
 │   │   ├── khata/                 # KhataManagementDialog (quick switcher) & KhataManagementScreen (full management)
@@ -201,13 +201,13 @@ TallyKhata Pro is engineered with strict privacy safeguards:
 
 - **100% On-Device Storage:** All financial records reside strictly in a local SQLite Room database.
 - **Salted PBKDF2-HMAC-SHA256 PIN Hashing:** Passcodes are derived with unique 16-byte random salts and 100,000 iterations. Plaintext PINs are never persisted or exposed.
-- **Native Biometric & Device Credential Unlock:** Optional `BiometricPrompt` integration supports fingerprint, face unlock, and device lock credentials when PIN Lock is active, with automatic background re-lock on app exit (`onStop`).
+- **Native Biometric & Device Credential Unlock:** Optional `BiometricPrompt` integration supports fingerprint, face unlock, and device lock credentials when PIN Lock is active, with automatic background re-lock on app exit (`onStop`) and one-shot suppression for in-app external pickers (photo picker, backup import, system speech entry) so user input is preserved.
 - **Persistent Brute-Force Lockout:** Repeated wrong PIN attempts trigger atomic attempt updates and an automatic exponential backoff lockout preserved across app restarts.
 - **Task Switcher & Screenshot Guard:** Dynamic `FLAG_SECURE` blocks screen capture and obscures financial figures in Android's Recents screen when PIN Lock or Privacy Mode is active.
 - **Integrity-Verified Backups:** Backup files enforce directory boundary confinement, cache-first import validation, strict size caps, and SHA-256 payload checksum validation.
-- **Scoped Attachment Storage:** Receipt photos use the zero-permission Android Photo Picker, are copied into app-private `filesDir/attachments/` with strict path confinement on restore, and orphaned files are cleaned up on discard/replace/permanent deletion.
+- **Least-Privilege Permissions & Scoped Attachments:** Receipt photos use the zero-permission Android Photo Picker with safe fallbacks and are copied into app-private `filesDir/attachments/` with strict path confinement and orphan cleanup. Unused `RECORD_AUDIO` permission is omitted because voice entry delegates to the system speech intent.
 - **Spreadsheet Formula Injection Defense:** CSV exports sanitize leading formula triggers (`=`, `+`, `-`, `@`) and apply RFC-4180 quote escaping.
-- **Strict FileProvider Scoping:** Shareable content is confined strictly to temporary cache directories with automatic 24-hour cleanup and explicit share-failure feedback.
+- **Strict FileProvider Scoping:** Shareable exports are confined to temporary cache directories (with 24-hour cleanup), and read-only external photo viewing is strictly confined to `filesDir/attachments/`.
 - **Disabled Cloud Backup Extraction:** Unencrypted Android OS system backups and device transfers are explicitly disabled for ledger and preference files.
 
 ---
