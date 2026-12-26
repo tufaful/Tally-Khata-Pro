@@ -1,10 +1,13 @@
 package com.example.ui.common
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -66,6 +69,7 @@ sealed interface AttachmentBitmapState {
 @Composable
 fun rememberSafeImagePicker(
     isBangla: Boolean,
+    onUnavailable: (() -> Unit)? = null,
     onImageSaved: (String) -> Unit
 ): () -> Unit {
     val context = LocalContext.current
@@ -99,43 +103,89 @@ fun rememberSafeImagePicker(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> handlePickedUri(uri) }
 
+    val intentPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+                ?: result.data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            handlePickedUri(uri)
+        }
+    }
+
     return {
-        val launchedPickVisual = try {
-            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
-                photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
-                true
-            } else {
-                false
-            }
+        fun tryLaunch(action: () -> Unit): Boolean = try {
+            action()
+            true
         } catch (_: Throwable) {
             false
         }
 
-        if (!launchedPickVisual) {
-            val launchedGetContent = try {
+        val launched =
+            tryLaunch {
+                if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                } else {
+                    throw IllegalStateException("PhotoPicker unavailable")
+                }
+            } ||
+            tryLaunch {
                 getContentLauncher.launch("image/*")
-                true
-            } catch (_: Throwable) {
-                false
+            } ||
+            tryLaunch {
+                intentPickerLauncher.launch(
+                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                )
+            } ||
+            tryLaunch {
+                intentPickerLauncher.launch(
+                    Intent(Intent.ACTION_PICK).apply {
+                        setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                )
+            } ||
+            tryLaunch {
+                intentPickerLauncher.launch(
+                    Intent(Intent.ACTION_PICK).apply {
+                        type = "image/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                )
+            } ||
+            tryLaunch {
+                intentPickerLauncher.launch(
+                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "image/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                )
+            } ||
+            tryLaunch {
+                openDocumentLauncher.launch(arrayOf("image/*"))
+            } ||
+            tryLaunch {
+                intentPickerLauncher.launch(
+                    Intent(Intent.ACTION_GET_CONTENT).apply {
+                        type = "*/*"
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                )
             }
 
-            if (!launchedGetContent) {
-                val launchedOpenDoc = try {
-                    openDocumentLauncher.launch(arrayOf("image/*"))
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
-
-                if (!launchedOpenDoc) {
-                    Toast.makeText(
-                        context,
-                        if (isBangla) "ছবি বাছাই করার কোনো অ্যাপ পাওয়া যায়নি" else "No gallery or photo picker app available",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+        if (!launched) {
+            if (onUnavailable != null) {
+                onUnavailable()
+            } else {
+                Toast.makeText(
+                    context,
+                    if (isBangla) "ছবি বাছাই করার কোনো অ্যাপ পাওয়া যায়নি" else "No gallery or photo picker app available",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }

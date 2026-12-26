@@ -74,8 +74,9 @@ import com.example.domain.model.TransactionType
 import com.example.domain.storage.AttachmentStorageManager
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AttachmentPreviewDialog
-import com.example.ui.common.AttachmentThumbnail
-import com.example.ui.common.rememberSafeImagePicker
+import com.example.ui.common.ReceiptAttachmentContext
+import com.example.ui.common.ReceiptAttachmentPickerDialog
+import com.example.ui.common.ReceiptAttachmentSectionCard
 import com.example.ui.theme.TallyTheme
 import java.util.Calendar
 
@@ -122,6 +123,7 @@ fun AddTransactionDialog(
     var attachmentUriStr by remember { mutableStateOf<String?>(null) }
     var newlyCopiedUris by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showAttachmentPreview by remember { mutableStateOf(false) }
+    var showAttachmentStudio by remember { mutableStateOf(false) }
 
     val handleDismissWithCleanup: () -> Unit = {
         newlyCopiedUris.forEach { orphan ->
@@ -129,16 +131,6 @@ fun AddTransactionDialog(
         }
         newlyCopiedUris = emptySet()
         onDismiss()
-    }
-
-    val launchSafeImagePicker = rememberSafeImagePicker(isBangla = isBangla) { savedUri ->
-        val previous = attachmentUriStr
-        if (previous != null && previous in newlyCopiedUris) {
-            AttachmentStorageManager.deleteAttachmentIfInternal(context, previous)
-            newlyCopiedUris = newlyCopiedUris - previous
-        }
-        newlyCopiedUris = newlyCopiedUris + savedUri
-        attachmentUriStr = savedUri
     }
 
     // Smart Calculator State
@@ -635,98 +627,22 @@ fun AddTransactionDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Attachment Card
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            val currentUri = attachmentUriStr
-                            if (currentUri != null) {
-                                AttachmentThumbnail(
-                                    uriString = currentUri,
-                                    contentDescription = if (isBangla) "সংযুক্ত ছবি দেখুন" else "View attached photo",
-                                    onClick = { showAttachmentPreview = true },
-                                    size = 44.dp
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.AddPhotoAlternate,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = if (attachmentUriStr != null) {
-                                        if (isBangla) "ছবি সংযুক্ত আছে" else "Photo Attached"
-                                    } else {
-                                        if (isBangla) "রসিদ / পণ্যের ছবি" else "Receipt / Product Photo"
-                                    },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (attachmentUriStr != null) {
-                                        if (isBangla) "বড় করে দেখতে ছবিতে ট্যাপ করুন" else "Tap thumbnail to preview"
-                                    } else {
-                                        if (isBangla) "গ্যালারি থেকে যুক্ত করুন (ঐচ্ছিক)" else "Optional from gallery"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = colors.mutedText
-                                )
-                            }
+                ReceiptAttachmentSectionCard(
+                    attachmentUri = attachmentUriStr,
+                    isBangla = isBangla,
+                    pickButtonTag = "btn_add_pick_attachment",
+                    removeButtonTag = "btn_add_remove_attachment",
+                    onOpenPicker = { showAttachmentStudio = true },
+                    onPreviewClick = { showAttachmentPreview = true },
+                    onRemoveClick = {
+                        val current = attachmentUriStr
+                        if (current != null && current in newlyCopiedUris) {
+                            AttachmentStorageManager.deleteAttachmentIfInternal(context, current)
+                            newlyCopiedUris = newlyCopiedUris - current
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (attachmentUriStr != null) {
-                                IconButton(
-                                    onClick = {
-                                        val current = attachmentUriStr
-                                        if (current != null && current in newlyCopiedUris) {
-                                            AttachmentStorageManager.deleteAttachmentIfInternal(context, current)
-                                            newlyCopiedUris = newlyCopiedUris - current
-                                        }
-                                        attachmentUriStr = null
-                                    },
-                                    modifier = Modifier.testTag("btn_add_remove_attachment")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = if (isBangla) "ছবি মুছুন" else "Remove photo",
-                                        tint = MaterialTheme.colorScheme.error
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = launchSafeImagePicker,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.testTag("btn_add_pick_attachment")
-                            ) {
-                                Text(
-                                    text = if (attachmentUriStr != null) {
-                                        if (isBangla) "পরিবর্তন" else "Change"
-                                    } else {
-                                        if (isBangla) "যুক্ত করুন" else "Add"
-                                    },
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
+                        attachmentUriStr = null
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.height(20.dp))
 
@@ -863,6 +779,32 @@ fun AddTransactionDialog(
                 }
             }
         }
+    }
+
+    if (showAttachmentStudio) {
+        ReceiptAttachmentPickerDialog(
+            isBangla = isBangla,
+            attachmentContext = ReceiptAttachmentContext(
+                customerName = selectedCustomer?.name.orEmpty(),
+                amount = parsedAmount,
+                isCredit = selectedType == TransactionType.CREDIT,
+                note = noteInput.trim(),
+                timestamp = selectedTimestamp
+            ),
+            onDismiss = { showAttachmentStudio = false },
+            onAttachmentSelected = { savedUri, isNewFile ->
+                val previous = attachmentUriStr
+                if (previous != null && previous != savedUri && previous in newlyCopiedUris) {
+                    AttachmentStorageManager.deleteAttachmentIfInternal(context, previous)
+                    newlyCopiedUris = newlyCopiedUris - previous
+                }
+                if (isNewFile) {
+                    newlyCopiedUris = newlyCopiedUris + savedUri
+                }
+                attachmentUriStr = savedUri
+                showAttachmentStudio = false
+            }
+        )
     }
 
     if (showAttachmentPreview) {
