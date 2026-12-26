@@ -68,6 +68,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        mainViewModel.clearAutoLockSuppression()
+    }
+
     override fun onStop() {
         super.onStop()
         // Automatically re-lock when moving to background (ignore configuration changes like rotation)

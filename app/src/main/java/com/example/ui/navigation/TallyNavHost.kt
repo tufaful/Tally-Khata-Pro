@@ -799,6 +799,8 @@ fun TallyApp(
                     transactionDialogState = null
                     showAddCustomerDialog = true
                 },
+                onBeforeExternalLaunch = { viewModel.suppressNextAutoLock() },
+                onExternalLaunchAborted = { viewModel.clearAutoLockSuppression() },
                 onSave = { custId, txnType, amount, quantity, unitPrice, discount, note, category, attachmentUri, date ->
                     viewModel.createTransaction(
                         customerId = custId,
@@ -934,6 +936,8 @@ fun TallyApp(
             customers = rawCustomers,
             language = safeLanguage,
             onDismiss = { editingTransaction = null },
+            onBeforeExternalLaunch = { viewModel.suppressNextAutoLock() },
+            onExternalLaunchAborted = { viewModel.clearAutoLockSuppression() },
             onSave = { id, type, amount, quantity, unitPrice, discount, note, category, attachmentUri, date, newCustomerId ->
                 viewModel.updateTransaction(
                     id = id,

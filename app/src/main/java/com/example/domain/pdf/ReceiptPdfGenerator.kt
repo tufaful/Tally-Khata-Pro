@@ -56,9 +56,7 @@ object ReceiptPdfGenerator {
         } catch (_: Throwable) {
             null
         } finally {
-            try {
-                pdfDocument.close()
-            } catch (_: Throwable) { }
+            pdfDocument.close()
         }
     }
 

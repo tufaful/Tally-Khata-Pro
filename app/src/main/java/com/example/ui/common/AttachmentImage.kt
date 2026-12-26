@@ -1,6 +1,7 @@
 package com.example.ui.common
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -36,11 +37,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +53,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.domain.storage.AttachmentStorageManager
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -66,139 +64,94 @@ sealed interface AttachmentBitmapState {
     data object Error : AttachmentBitmapState
 }
 
+/**
+ * Zero-permission image picker launcher with ordered intent fallbacks for OEM/custom ROMs
+ * where the system Photo Picker activity may not be installed or resolvable.
+ *
+ * Intentionally catches ONLY ActivityNotFoundException / SecurityException so real
+ * configuration or lifecycle bugs (such as FragmentActivity requestCode errors) surface
+ * instead of being masked as "no gallery app available".
+ */
 @Composable
 fun rememberSafeImagePicker(
     isBangla: Boolean,
-    onUnavailable: (() -> Unit)? = null,
-    onImageSaved: (String) -> Unit
+    onBeforeLaunch: () -> Unit = {},
+    onLaunchAborted: () -> Unit = {},
+    onImagePicked: (Uri) -> Unit
 ): () -> Unit {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    fun handlePickedUri(uri: Uri?) {
-        if (uri == null) return
-        scope.launch {
-            val savedUri = AttachmentStorageManager.copyAttachmentToInternalStorage(context, uri)
-            if (savedUri != null) {
-                onImageSaved(savedUri)
-            } else {
-                Toast.makeText(
-                    context,
-                    if (isBangla) "ছবি সংরক্ষণ করা যায়নি" else "Could not save photo",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
-
-    val photoPickerLauncher = rememberLauncherForActivityResult(
+    val pickVisualMediaLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> handlePickedUri(uri) }
+    ) { uri: Uri? ->
+        if (uri != null) onImagePicked(uri)
+    }
 
     val getContentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
-    ) { uri -> handlePickedUri(uri) }
+    ) { uri: Uri? ->
+        if (uri != null) onImagePicked(uri)
+    }
 
-    val openDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> handlePickedUri(uri) }
-
-    val intentPickerLauncher = rememberLauncherForActivityResult(
+    val actionPickLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val uri = result.data?.data
-                ?: result.data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
-            handlePickedUri(uri)
+            result.data?.data?.let(onImagePicked)
         }
     }
 
-    return {
-        fun tryLaunch(action: () -> Unit): Boolean = try {
-            action()
-            true
-        } catch (_: Throwable) {
-            false
-        }
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) onImagePicked(uri)
+    }
 
-        val launched =
-            tryLaunch {
-                if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                } else {
-                    throw IllegalStateException("PhotoPicker unavailable")
-                }
-            } ||
-            tryLaunch {
-                getContentLauncher.launch("image/*")
-            } ||
-            tryLaunch {
-                intentPickerLauncher.launch(
-                    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
-            } ||
-            tryLaunch {
-                intentPickerLauncher.launch(
-                    Intent(Intent.ACTION_PICK).apply {
-                        setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
-            } ||
-            tryLaunch {
-                intentPickerLauncher.launch(
-                    Intent(Intent.ACTION_PICK).apply {
-                        type = "image/*"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
-            } ||
-            tryLaunch {
-                intentPickerLauncher.launch(
-                    Intent(Intent.ACTION_GET_CONTENT).apply {
-                        type = "image/*"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
-            } ||
-            tryLaunch {
-                openDocumentLauncher.launch(arrayOf("image/*"))
-            } ||
-            tryLaunch {
-                intentPickerLauncher.launch(
-                    Intent(Intent.ACTION_GET_CONTENT).apply {
-                        type = "*/*"
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                )
-            }
+    return {
+        onBeforeLaunch()
+        val launched = tryLaunchIntent {
+            pickVisualMediaLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } || tryLaunchIntent {
+            getContentLauncher.launch("image/*")
+        } || tryLaunchIntent {
+            val pickIntent = Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+            actionPickLauncher.launch(pickIntent)
+        } || tryLaunchIntent {
+            openDocumentLauncher.launch(arrayOf("image/*"))
+        }
 
         if (!launched) {
-            if (onUnavailable != null) {
-                onUnavailable()
-            } else {
-                Toast.makeText(
-                    context,
-                    if (isBangla) "ছবি বাছাই করার কোনো অ্যাপ পাওয়া যায়নি" else "No gallery or photo picker app available",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+            onLaunchAborted()
+            Toast.makeText(
+                context,
+                if (isBangla) "ছবি বাছাই করার কোনো অ্যাপ পাওয়া যায়নি"
+                else "No gallery or photo picker app available",
+                Toast.LENGTH_SHORT
+            ).show()
         }
+    }
+}
+
+private inline fun tryLaunchIntent(block: () -> Unit): Boolean {
+    return try {
+        block()
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 }
 
 @Composable
 fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512): AttachmentBitmapState {
     val context = LocalContext.current
-    val safeMaxPx = maxDimensionPx.coerceAtLeast(64)
     val state by produceState<AttachmentBitmapState>(
         initialValue = AttachmentBitmapState.Loading,
         uriString,
-        safeMaxPx
+        maxDimensionPx
     ) {
         value = AttachmentBitmapState.Loading
         value = withContext(Dispatchers.IO) {
@@ -227,11 +180,11 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
                     return@withContext AttachmentBitmapState.Error
                 }
 
+                val safeMaxDimension = maxDimensionPx.coerceAtLeast(64)
                 var sampleSize = 1
-                while (sampleSize < 1024 && (
-                        boundsOpts.outWidth / sampleSize > safeMaxPx ||
-                            boundsOpts.outHeight / sampleSize > safeMaxPx
-                        )
+                while (sampleSize < 1024 &&
+                    (boundsOpts.outWidth / sampleSize > safeMaxDimension ||
+                        boundsOpts.outHeight / sampleSize > safeMaxDimension)
                 ) {
                     sampleSize *= 2
                 }
@@ -276,7 +229,6 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
 }
 
 private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
-    if (bitmap.isRecycled) return bitmap
     val matrix = Matrix()
     when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -314,7 +266,6 @@ fun AttachmentThumbnail(
     val state = rememberDecodedAttachmentState(uriString, maxDimensionPx = 256)
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
             .size(size)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -329,6 +280,13 @@ fun AttachmentThumbnail(
                         contentDescription = contentDescription,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.BrokenImage,
+                        contentDescription = contentDescription,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -387,6 +345,15 @@ fun AttachmentPreviewDialog(
                                     .heightIn(max = 560.dp)
                                     .align(Alignment.Center)
                                     .padding(8.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.BrokenImage,
+                                contentDescription = if (isBangla) "ছবি পাওয়া যায়নি" else "Image unavailable",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .align(Alignment.Center)
                             )
                         }
                     }

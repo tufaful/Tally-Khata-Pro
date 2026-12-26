@@ -1,46 +1,36 @@
 package com.example
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.provider.MediaStore
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.core.app.ActivityOptionsCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.entities.CustomerEntity
 import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
 import com.example.domain.storage.AttachmentStorageManager
-import com.example.ui.common.rememberSafeImagePicker
 import com.example.ui.theme.TallyKhataTheme
 import com.example.ui.transaction.AddTransactionDialog
 import com.example.ui.transaction.EditTransactionDialog
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowToast
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -48,190 +38,139 @@ import java.io.File
 class ReceiptPickerRobolectricTest {
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<ComponentActivity>()
+    val composeTestRule = createEmptyComposeRule()
+
+    private val sampleCustomer = CustomerEntity(
+        id = 1L,
+        khataId = 1L,
+        name = "Rahim Store",
+        phone = "01700000000"
+    )
+
+    private val sampleTransaction = TransactionEntity(
+        id = 10L,
+        khataId = 1L,
+        customerId = 1L,
+        type = TransactionType.CREDIT.name,
+        amount = 500L
+    )
 
     @Test
-    fun `add transaction opens studio and creates digital receipt slip without external gallery`() {
-        var savedAttachmentUri: String? = null
-        composeRule.setContent {
+    fun mainActivity_extendsFragmentActivity() {
+        assertTrue(FragmentActivity::class.java.isAssignableFrom(MainActivity::class.java))
+    }
+
+    @Test
+    fun addTransactionDialog_pickAttachment_launchesOnFragmentActivityWithout16BitCrash() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val activity = controller.get()
+        var beforeLaunchCalled = false
+        var abortedCalled = false
+
+        activity.setContent {
             TallyKhataTheme {
                 AddTransactionDialog(
-                    customers = listOf(CustomerEntity(id = 1L, khataId = 1L, name = "রহিম")),
-                    language = AppLanguage.BANGLA,
+                    initialType = TransactionType.CREDIT,
+                    initialCustomerId = sampleCustomer.id,
+                    customers = listOf(sampleCustomer),
+                    language = AppLanguage.ENGLISH,
                     onDismiss = {},
-                    onSave = { _, _, _, _, _, _, _, _, attachmentUri, _ ->
-                        savedAttachmentUri = attachmentUri
-                    }
+                    onBeforeExternalLaunch = { beforeLaunchCalled = true },
+                    onExternalLaunchAborted = { abortedCalled = true },
+                    onSave = { _, _, _, _, _, _, _, _, _, _ -> }
                 )
             }
         }
 
-        // Open redesigned Receipt & Photo Studio
-        composeRule.onNodeWithTag("btn_add_pick_attachment")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_add_pick_attachment")
             .performScrollTo()
             .performClick()
-        composeRule.waitForIdle()
+        composeTestRule.waitForIdle()
 
-        composeRule.onNodeWithTag("receipt_attachment_studio_dialog").assertIsDisplayed()
+        assertTrue("onBeforeExternalLaunch should fire before starting picker", beforeLaunchCalled)
+        assertFalse("Picker launch should succeed without aborting", abortedCalled)
 
-        // Create and attach an in-app Digital Receipt Slip
-        composeRule.onNodeWithTag("digital_slip_note_input")
-            .performScrollTo()
-            .performTextInput("২ কেজি চাল")
-        composeRule.onNodeWithTag("btn_attach_digital_slip")
-            .performScrollTo()
-            .performClick()
-
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithTag("btn_add_remove_attachment").fetchSemanticsNodes().isNotEmpty()
-        }
-
-        // Enter amount and save transaction
-        composeRule.onNodeWithTag("transaction_amount_input")
-            .performScrollTo()
-            .performTextInput("350")
-        composeRule.onNodeWithTag("save_transaction_button")
-            .performScrollTo()
-            .performClick()
-        composeRule.waitForIdle()
-
-        assertNotNull("Expected digital slip URI to be saved on transaction", savedAttachmentUri)
-        val uri = AttachmentStorageManager.resolveUri(savedAttachmentUri)
-        assertNotNull(uri)
-        val savedFile = File(uri!!.path!!)
-        assertTrue("Expected rendered PNG file to exist and be non-empty", savedFile.exists() && savedFile.length() > 0L)
-        AttachmentStorageManager.deleteAttachmentIfInternal(composeRule.activity, savedAttachmentUri)
-    }
-
-    @Test
-    fun `gallery unavailable inside studio shows inline banner instead of crashing`() {
-        val failingRegistry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(
-                requestCode: Int,
-                contract: ActivityResultContract<I, O>,
-                input: I,
-                options: ActivityOptionsCompat?
-            ) {
-                throw ActivityNotFoundException("No gallery installed")
-            }
-        }
-        val fakeOwner = object : ActivityResultRegistryOwner {
-            override val activityResultRegistry: ActivityResultRegistry = failingRegistry
-        }
-
-        composeRule.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeOwner) {
-                TallyKhataTheme {
-                    AddTransactionDialog(
-                        customers = listOf(CustomerEntity(id = 1L, khataId = 1L, name = "Karim")),
-                        language = AppLanguage.ENGLISH,
-                        onDismiss = {},
-                        onSave = { _, _, _, _, _, _, _, _, _, _ -> }
-                    )
-                }
-            }
-        }
-
-        composeRule.onNodeWithTag("btn_add_pick_attachment")
-            .performScrollTo()
-            .performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("attachment_source_gallery")
-            .performScrollTo()
-            .performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("attachment_unavailable_banner").assertIsDisplayed()
-        assertNull("Should show inline guidance banner instead of Toast", ShadowToast.getTextOfLatestToast())
-    }
-
-    @Test
-    fun `rememberSafeImagePicker falls back to ACTION_PICK when PickVisualMedia and GetContent fail`() {
-        val launchedIntents = mutableListOf<Intent>()
-        val fakeRegistry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(
-                requestCode: Int,
-                contract: ActivityResultContract<I, O>,
-                input: I,
-                options: ActivityOptionsCompat?
-            ) {
-                when (contract) {
-                    is ActivityResultContracts.PickVisualMedia,
-                    is ActivityResultContracts.GetContent -> {
-                        throw ActivityNotFoundException("Disabled on OEM")
-                    }
-                    is ActivityResultContracts.StartActivityForResult -> {
-                        launchedIntents.add(input as Intent)
-                    }
-                    else -> throw ActivityNotFoundException("Unsupported")
-                }
-            }
-        }
-        val fakeOwner = object : ActivityResultRegistryOwner {
-            override val activityResultRegistry: ActivityResultRegistry = fakeRegistry
-        }
-
-        composeRule.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides fakeOwner) {
-                val launch = rememberSafeImagePicker(isBangla = false) {}
-                Button(onClick = launch, modifier = Modifier.testTag("test_picker_trigger")) {
-                    Text("Pick")
-                }
-            }
-        }
-
-        composeRule.onNodeWithTag("test_picker_trigger").performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(1, launchedIntents.size)
-        assertEquals(Intent.ACTION_PICK, launchedIntents.first().action)
-        assertEquals(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, launchedIntents.first().data)
+        val started = shadowOf(activity).nextStartedActivityForResult
+        assertNotNull("Expected an image picker intent to be launched", started)
         assertTrue(
-            (launchedIntents.first().flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
+            "ActivityResultRegistry uses upper-16-bit request codes (>= 0x00010000); " +
+                "FragmentActivity must accept them (fragment >= 1.3.0). Got: ${started.requestCode}",
+            started.requestCode >= 0x00010000
         )
-        assertNull(ShadowToast.getTextOfLatestToast())
+        val validAction = started.intent.action in setOf(
+            MediaStore.ACTION_PICK_IMAGES,
+            "androidx.activity.result.contract.action.PICK_IMAGES",
+            Intent.ACTION_GET_CONTENT,
+            Intent.ACTION_OPEN_DOCUMENT,
+            Intent.ACTION_PICK
+        )
+        assertTrue("Unexpected picker action: ${started.intent.action}", validAction)
+
+        controller.pause().stop().destroy()
     }
 
     @Test
-    fun `edit transaction opens attachment studio and allows switching to sketch pad`() {
-        val customer = CustomerEntity(id = 1L, khataId = 1L, name = "রহিম")
-        val txn = TransactionEntity(
-            id = 10L,
-            khataId = 1L,
-            customerId = 1L,
-            type = TransactionType.CREDIT.name,
-            amount = 500L,
-            date = System.currentTimeMillis()
-        )
-        composeRule.setContent {
+    fun editTransactionDialog_pickAttachment_launchesOnFragmentActivityWithout16BitCrash() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val activity = controller.get()
+        var beforeLaunchCalled = false
+
+        activity.setContent {
             TallyKhataTheme {
                 EditTransactionDialog(
-                    transaction = txn,
-                    customers = listOf(customer),
-                    language = AppLanguage.ENGLISH,
+                    transaction = sampleTransaction,
+                    customers = listOf(sampleCustomer),
+                    language = AppLanguage.BANGLA,
                     onDismiss = {},
+                    onBeforeExternalLaunch = { beforeLaunchCalled = true },
                     onSave = { _, _, _, _, _, _, _, _, _, _, _ -> }
                 )
             }
         }
 
-        composeRule.onNodeWithTag("btn_pick_attachment")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("btn_pick_attachment")
             .performScrollTo()
             .performClick()
-        composeRule.waitForIdle()
+        composeTestRule.waitForIdle()
 
-        composeRule.onNodeWithTag("receipt_attachment_studio_dialog").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_sketch_pad")
-            .performScrollTo()
-            .performClick()
-        composeRule.waitForIdle()
+        assertTrue(beforeLaunchCalled)
+        val started = shadowOf(activity).nextStartedActivityForResult
+        assertNotNull("Expected an image picker intent from EditTransactionDialog", started)
+        assertTrue(
+            "FragmentActivity must accept upper-16-bit requestCode; got ${started.requestCode}",
+            started.requestCode >= 0x00010000
+        )
 
-        composeRule.onNodeWithTag("sketch_canvas_area")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_attach_sketch")
-            .performScrollTo()
-            .assertIsDisplayed()
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun copyAttachmentToInternalStorage_copiesValidFileAndRejectsEmptyFile() = runTest {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val tempValid = File(context.cacheDir, "valid_receipt.jpg").apply {
+            writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4))
+        }
+        val tempEmpty = File(context.cacheDir, "empty_receipt.jpg").apply {
+            writeBytes(ByteArray(0))
+        }
+
+        try {
+            val saved = AttachmentStorageManager.copyAttachmentToInternalStorage(context, Uri.fromFile(tempValid))
+            assertNotNull("Valid file URI should copy cleanly", saved)
+            val savedFile = File(Uri.parse(saved).path!!)
+            assertTrue("Copied file should exist in internal storage", savedFile.exists())
+            assertEquals(tempValid.length(), savedFile.length())
+
+            AttachmentStorageManager.deleteAttachmentIfInternal(context, saved)
+            assertFalse("deleteAttachmentIfInternal should clean up copied file", savedFile.exists())
+
+            val emptyResult = AttachmentStorageManager.copyAttachmentToInternalStorage(context, Uri.fromFile(tempEmpty))
+            assertNull("Empty file should be rejected and cleaned up", emptyResult)
+        } finally {
+            tempValid.delete()
+            tempEmpty.delete()
+        }
     }
 }

@@ -1,7 +1,6 @@
 package com.example
 
 import android.content.Context
-import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.database.AppDatabase
@@ -13,7 +12,6 @@ import com.example.data.repository.TallyRepository
 import com.example.domain.backup.LocalBackupManager
 import com.example.domain.model.TransactionType
 import com.example.domain.security.SecurityUtils
-import com.example.domain.storage.AttachmentStorageManager
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -153,30 +151,6 @@ class SecurityAndOptimizationTest {
         } finally {
             createdFile?.delete()
             db.close()
-        }
-    }
-
-    @Test
-    fun `attachment storage copies image safely with unique name and cleans up`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val sourceFile = File(context.cacheDir, "sample_receipt_src.jpg")
-        var copiedUri: String? = null
-        try {
-            sourceFile.writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4))
-            copiedUri = AttachmentStorageManager.copyAttachmentToInternalStorage(context, Uri.fromFile(sourceFile))
-            assertNotNull("Copying valid image stream must return internal URI", copiedUri)
-            val resolved = AttachmentStorageManager.resolveUri(copiedUri)
-            assertNotNull(resolved)
-            val copiedFile = File(resolved!!.path!!)
-            assertTrue("Copied receipt file must exist inside internal attachments dir", copiedFile.exists())
-
-            AttachmentStorageManager.deleteAttachmentIfInternal(context, copiedUri)
-            assertFalse("Deleted receipt file must be removed", copiedFile.exists())
-        } finally {
-            sourceFile.delete()
-            if (copiedUri != null) {
-                AttachmentStorageManager.deleteAttachmentIfInternal(context, copiedUri)
-            }
         }
     }
 }

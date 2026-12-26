@@ -395,7 +395,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var suppressNextAutoLock: Boolean = false
+
+    fun suppressNextAutoLock() {
+        suppressNextAutoLock = true
+    }
+
+    fun clearAutoLockSuppression() {
+        suppressNextAutoLock = false
+    }
+
     fun lockApp() {
+        if (suppressNextAutoLock) {
+            suppressNextAutoLock = false
+            return
+        }
         if (pinEnabled.value) {
             _isAppUnlocked.value = false
         }
