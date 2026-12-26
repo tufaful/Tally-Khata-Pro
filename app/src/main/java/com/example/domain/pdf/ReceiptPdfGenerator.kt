@@ -53,10 +53,12 @@ object ReceiptPdfGenerator {
             }
 
             outputFile
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } finally {
-            pdfDocument.close()
+            try {
+                pdfDocument.close()
+            } catch (_: Throwable) { }
         }
     }
 
@@ -255,10 +257,12 @@ object ReceiptPdfGenerator {
                 intent,
                 if (isBangla) "রসিদ পাঠান" else "Share Receipt"
             )
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is android.app.Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             context.startActivity(chooser)
             true
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }

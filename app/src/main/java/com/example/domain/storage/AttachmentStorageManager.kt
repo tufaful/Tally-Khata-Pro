@@ -11,7 +11,7 @@ import java.util.UUID
 object AttachmentStorageManager {
 
     private const val ATTACHMENTS_DIR = "attachments"
-    private const val MAX_IMAGE_BYTES = 10L * 1024L * 1024L // 10 MB safety cap
+    private const val MAX_IMAGE_BYTES = 25L * 1024L * 1024L // 25 MB safety cap
 
     /**
      * Copies a user-picked image URI into app-private internal storage so it remains
@@ -21,27 +21,29 @@ object AttachmentStorageManager {
         context: Context,
         sourceUri: Uri
     ): String? = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        var destFile: File? = null
         try {
-            val dir = File(context.filesDir, ATTACHMENTS_DIR).apply { mkdirs() }
-            val ext = when (context.contentResolver.getType(sourceUri)?.lowercase()) {
+            val dir = File(appContext.filesDir, ATTACHMENTS_DIR).apply { mkdirs() }
+            val ext = when (appContext.contentResolver.getType(sourceUri)?.lowercase()) {
                 "image/png" -> ".png"
                 "image/webp" -> ".webp"
                 else -> ".jpg"
             }
             val uniqueToken = UUID.randomUUID().toString().take(8)
-            val destFile = File(dir, "txn_img_${System.currentTimeMillis()}_${uniqueToken}$ext")
+            val file = File(dir, "txn_img_${System.currentTimeMillis()}_${uniqueToken}$ext")
+            destFile = file
 
             var totalBytes = 0L
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                FileOutputStream(destFile).use { output ->
+            appContext.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(file).use { output ->
                     val buffer = ByteArray(8192)
                     while (true) {
                         val read = input.read(buffer)
                         if (read == -1) break
                         totalBytes += read
                         if (totalBytes > MAX_IMAGE_BYTES) {
-                            output.close()
-                            destFile.delete()
+                            file.delete()
                             return@withContext null
                         }
                         output.write(buffer, 0, read)
@@ -51,12 +53,15 @@ object AttachmentStorageManager {
             } ?: return@withContext null
 
             if (totalBytes <= 0L) {
-                destFile.delete()
+                file.delete()
                 return@withContext null
             }
 
-            Uri.fromFile(destFile).toString()
-        } catch (_: Exception) {
+            Uri.fromFile(file).toString()
+        } catch (_: Throwable) {
+            try {
+                destFile?.delete()
+            } catch (_: Throwable) { }
             null
         }
     }

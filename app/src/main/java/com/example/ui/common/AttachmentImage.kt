@@ -4,6 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,9 +33,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +51,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.domain.storage.AttachmentStorageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -56,12 +64,91 @@ sealed interface AttachmentBitmapState {
 }
 
 @Composable
+fun rememberSafeImagePicker(
+    isBangla: Boolean,
+    onImageSaved: (String) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun handlePickedUri(uri: Uri?) {
+        if (uri == null) return
+        scope.launch {
+            val savedUri = AttachmentStorageManager.copyAttachmentToInternalStorage(context, uri)
+            if (savedUri != null) {
+                onImageSaved(savedUri)
+            } else {
+                Toast.makeText(
+                    context,
+                    if (isBangla) "ছবি সংরক্ষণ করা যায়নি" else "Could not save photo",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> handlePickedUri(uri) }
+
+    val getContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri -> handlePickedUri(uri) }
+
+    val openDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri -> handlePickedUri(uri) }
+
+    return {
+        val launchedPickVisual = try {
+            if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(context)) {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+
+        if (!launchedPickVisual) {
+            val launchedGetContent = try {
+                getContentLauncher.launch("image/*")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+
+            if (!launchedGetContent) {
+                val launchedOpenDoc = try {
+                    openDocumentLauncher.launch(arrayOf("image/*"))
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+
+                if (!launchedOpenDoc) {
+                    Toast.makeText(
+                        context,
+                        if (isBangla) "ছবি বাছাই করার কোনো অ্যাপ পাওয়া যায়নি" else "No gallery or photo picker app available",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512): AttachmentBitmapState {
     val context = LocalContext.current
+    val safeMaxPx = maxDimensionPx.coerceAtLeast(64)
     val state by produceState<AttachmentBitmapState>(
         initialValue = AttachmentBitmapState.Loading,
         uriString,
-        maxDimensionPx
+        safeMaxPx
     ) {
         value = AttachmentBitmapState.Loading
         value = withContext(Dispatchers.IO) {
@@ -91,12 +178,17 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
                 }
 
                 var sampleSize = 1
-                while (boundsOpts.outWidth / sampleSize > maxDimensionPx ||
-                    boundsOpts.outHeight / sampleSize > maxDimensionPx
+                while (sampleSize < 1024 && (
+                        boundsOpts.outWidth / sampleSize > safeMaxPx ||
+                            boundsOpts.outHeight / sampleSize > safeMaxPx
+                        )
                 ) {
                     sampleSize *= 2
                 }
-                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
                 val decoded = openStream()?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, decodeOpts)
                 } ?: return@withContext AttachmentBitmapState.Error
@@ -115,13 +207,17 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
                             )
                         } ?: ExifInterface.ORIENTATION_NORMAL
                     }
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     ExifInterface.ORIENTATION_NORMAL
                 }
 
                 val rotated = applyExifOrientation(decoded, orientation)
-                AttachmentBitmapState.Loaded(rotated)
-            } catch (_: Exception) {
+                if (rotated.isRecycled) {
+                    AttachmentBitmapState.Error
+                } else {
+                    AttachmentBitmapState.Loaded(rotated)
+                }
+            } catch (_: Throwable) {
                 AttachmentBitmapState.Error
             }
         }
@@ -130,6 +226,7 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
 }
 
 private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+    if (bitmap.isRecycled) return bitmap
     val matrix = Matrix()
     when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -151,7 +248,7 @@ private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
         val result = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
         if (result !== bitmap) bitmap.recycle()
         result
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         bitmap
     }
 }
@@ -167,6 +264,7 @@ fun AttachmentThumbnail(
     val state = rememberDecodedAttachmentState(uriString, maxDimensionPx = 256)
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -175,12 +273,14 @@ fun AttachmentThumbnail(
     ) {
         when (state) {
             is AttachmentBitmapState.Loaded -> {
-                Image(
-                    bitmap = state.bitmap.asImageBitmap(),
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (!state.bitmap.isRecycled) {
+                    Image(
+                        bitmap = state.bitmap.asImageBitmap(),
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
             is AttachmentBitmapState.Loading -> {
                 CircularProgressIndicator(
@@ -227,16 +327,18 @@ fun AttachmentPreviewDialog(
             ) {
                 when (state) {
                     is AttachmentBitmapState.Loaded -> {
-                        Image(
-                            bitmap = state.bitmap.asImageBitmap(),
-                            contentDescription = if (isBangla) "সংযুক্ত ছবি" else "Attached photo",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 560.dp)
-                                .align(Alignment.Center)
-                                .padding(8.dp)
-                        )
+                        if (!state.bitmap.isRecycled) {
+                            Image(
+                                bitmap = state.bitmap.asImageBitmap(),
+                                contentDescription = if (isBangla) "সংযুক্ত ছবি" else "Attached photo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 560.dp)
+                                    .align(Alignment.Center)
+                                    .padding(8.dp)
+                            )
+                        }
                     }
                     is AttachmentBitmapState.Loading -> {
                         CircularProgressIndicator(

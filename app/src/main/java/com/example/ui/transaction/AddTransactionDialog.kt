@@ -2,11 +2,6 @@ package com.example.ui.transaction
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,7 +52,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +75,8 @@ import com.example.domain.storage.AttachmentStorageManager
 import com.example.domain.utils.BanglaUtils
 import com.example.ui.common.AttachmentPreviewDialog
 import com.example.ui.common.AttachmentThumbnail
+import com.example.ui.common.rememberSafeImagePicker
 import com.example.ui.theme.TallyTheme
-import kotlinx.coroutines.launch
 import java.util.Calendar
 
 @Composable
@@ -107,7 +101,6 @@ fun AddTransactionDialog(
     ) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val isBangla = language == AppLanguage.BANGLA
     val colors = TallyTheme.colors
 
@@ -138,29 +131,14 @@ fun AddTransactionDialog(
         onDismiss()
     }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scope.launch {
-                val savedUri = AttachmentStorageManager.copyAttachmentToInternalStorage(context, uri)
-                if (savedUri != null) {
-                    val previous = attachmentUriStr
-                    if (previous != null && previous in newlyCopiedUris) {
-                        AttachmentStorageManager.deleteAttachmentIfInternal(context, previous)
-                        newlyCopiedUris = newlyCopiedUris - previous
-                    }
-                    newlyCopiedUris = newlyCopiedUris + savedUri
-                    attachmentUriStr = savedUri
-                } else {
-                    Toast.makeText(
-                        context,
-                        if (isBangla) "ছবি সংরক্ষণ করা যায়নি" else "Could not save photo",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
+    val launchSafeImagePicker = rememberSafeImagePicker(isBangla = isBangla) { savedUri ->
+        val previous = attachmentUriStr
+        if (previous != null && previous in newlyCopiedUris) {
+            AttachmentStorageManager.deleteAttachmentIfInternal(context, previous)
+            newlyCopiedUris = newlyCopiedUris - previous
         }
+        newlyCopiedUris = newlyCopiedUris + savedUri
+        attachmentUriStr = savedUri
     }
 
     // Smart Calculator State
@@ -733,11 +711,7 @@ fun AddTransactionDialog(
                                 }
                             }
                             OutlinedButton(
-                                onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
+                                onClick = launchSafeImagePicker,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.testTag("btn_add_pick_attachment")
                             ) {

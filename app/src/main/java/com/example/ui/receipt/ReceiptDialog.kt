@@ -409,12 +409,14 @@ fun ReceiptDialog(
                                         type = "text/plain"
                                         putExtra(Intent.EXTRA_TEXT, smsText)
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            shareIntent,
-                                            if (isBangla) "শেয়ার করুন" else "Share"
-                                        )
+                                    val chooser = Intent.createChooser(
+                                        shareIntent,
+                                        if (isBangla) "শেয়ার করুন" else "Share"
                                     )
+                                    if (context !is android.app.Activity) {
+                                        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(chooser)
                                 } catch (_: Exception) {
                                     Toast.makeText(
                                         context,
