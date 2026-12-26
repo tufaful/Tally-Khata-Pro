@@ -76,7 +76,8 @@ import com.example.ui.customer.AddCustomerDialog
 import com.example.ui.customer.CustomerDetailScreen
 import com.example.ui.customer.CustomerListScreen
 import com.example.ui.home.HomeScreen
-import com.example.ui.khata.KhataManagementDialog
+import com.example.ui.khata.KhataManagementScreen
+import com.example.ui.khata.KhataQuickSwitcherDialog
 import com.example.ui.onboarding.OnboardingScreen
 import com.example.ui.receipt.ReceiptDialog
 import com.example.ui.reminders.RemindersScreen
@@ -109,6 +110,7 @@ sealed class Screen(
     object Backup : Screen("backup", "ব্যাকআপ", "Backup", Icons.Filled.Settings, Icons.Outlined.Settings)
     object Trash : Screen("trash", "রিসাইকেল বিন", "Trash", Icons.Filled.Settings, Icons.Outlined.Settings)
     object Audit : Screen("audit", "অডিট লগ", "Audit", Icons.Filled.Settings, Icons.Outlined.Settings)
+    object KhataManagement : Screen("khata_management", "খাতা ম্যানেজমেন্ট", "Khata Management", Icons.Filled.Settings, Icons.Outlined.Settings)
 }
 
 val bottomNavScreens = listOf(
@@ -128,6 +130,7 @@ fun TallyApp(
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsStateWithLifecycle()
     val pinEnabled by viewModel.pinEnabled.collectAsStateWithLifecycle()
+    val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
     val pinLockoutUntil by viewModel.pinLockoutUntil.collectAsStateWithLifecycle()
 
     val language by viewModel.language.collectAsStateWithLifecycle()
@@ -136,6 +139,8 @@ fun TallyApp(
 
     val activeKhata by viewModel.activeKhata.collectAsStateWithLifecycle()
     val allKhatas by viewModel.allKhatas.collectAsStateWithLifecycle()
+    val pinnedKhataIds by viewModel.pinnedKhataIds.collectAsStateWithLifecycle()
+    val khataStatsMap by viewModel.khataStatsMap.collectAsStateWithLifecycle()
     val businessName by viewModel.businessName.collectAsStateWithLifecycle()
     val ownerName by viewModel.ownerName.collectAsStateWithLifecycle()
     val phone by viewModel.phone.collectAsStateWithLifecycle()
@@ -231,7 +236,9 @@ fun TallyApp(
         PinLockScreen(
             lockoutUntilMs = pinLockoutUntil,
             language = safeLanguage,
+            biometricEnabled = biometricEnabled,
             onVerifyPin = { enteredPin, onResult -> viewModel.verifyPin(enteredPin, onResult) },
+            onBiometricSuccess = { viewModel.unlockWithBiometric() },
             onSuccess = { viewModel.unlockApp() }
         )
         return
@@ -507,7 +514,10 @@ fun TallyApp(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                     LaunchedEffect(customerId, observedCustomer) {
-                        if (observedCustomer != null && observedCustomer?.isDeleted == true) {
+                        if (observedCustomer != null &&
+                            observedCustomer?.isDeleted == true &&
+                            navController.currentDestination?.route == Screen.CustomerDetail.route
+                        ) {
                             navController.popBackStack()
                         }
                     }
@@ -561,6 +571,7 @@ fun TallyApp(
             composable(Screen.Settings.route) {
                 SettingsScreen(
                     khataName = currentKhataName,
+                    khataCount = allKhatas.size,
                     businessName = businessName,
                     ownerName = ownerName,
                     phone = phone,
@@ -568,6 +579,7 @@ fun TallyApp(
                     language = safeLanguage,
                     themeMode = safeThemeMode,
                     pinLockEnabled = pinEnabled,
+                    biometricEnabled = biometricEnabled,
                     privacyMode = privacyMode,
                     onKhataClick = { showKhataDialog = true },
                     onTogglePrivacy = { viewModel.togglePrivacyMode() },
@@ -575,7 +587,9 @@ fun TallyApp(
                     onSetThemeMode = { viewModel.setThemeMode(it) },
                     onUpdateProfile = { b, o, p, a -> viewModel.updateProfile(b, o, p, a) },
                     onSetPinLock = { enabled, pin -> viewModel.setPin(pin, enabled) },
+                    onSetBiometricEnabled = { enabled -> viewModel.setBiometricEnabled(enabled) },
                     onVerifyPin = { enteredPin, onResult -> viewModel.verifyPin(enteredPin, onResult) },
+                    onNavigateToKhataManagement = { navController.navigate(Screen.KhataManagement.route) },
                     onNavigateToBackup = { navController.navigate(Screen.Backup.route) },
                     onNavigateToTrash = { navController.navigate(Screen.Trash.route) },
                     onNavigateToAuditLogs = { navController.navigate(Screen.Audit.route) }
@@ -685,20 +699,71 @@ fun TallyApp(
                     onBackClick = { navController.popBackStack() }
                 )
             }
+
+            // 10. Khata Management Screen
+            composable(Screen.KhataManagement.route) {
+                KhataManagementScreen(
+                    activeKhataId = activeKhata?.id ?: 1L,
+                    khatas = allKhatas,
+                    pinnedKhataIds = pinnedKhataIds,
+                    khataStatsMap = khataStatsMap,
+                    language = safeLanguage,
+                    privacyMode = privacyMode,
+                    onBackClick = { navController.popBackStack() },
+                    onSwitchKhata = { id ->
+                        viewModel.switchKhata(id)
+                        val switchedName = allKhatas.find { it.id == id }?.name
+                        if (!switchedName.isNullOrBlank()) {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (isBangla) "'$switchedName' খাতায় পরিবর্তন করা হয়েছে"
+                                    else "Switched to '$switchedName'"
+                                )
+                            }
+                        }
+                    },
+                    onTogglePinKhata = { id -> viewModel.togglePinKhata(id) },
+                    onSetDefaultKhata = { id ->
+                        viewModel.setDefaultKhata(id)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isBangla) "ডিফল্ট খাতা আপডেট হয়েছে" else "Default khata updated"
+                            )
+                        }
+                    },
+                    onCreateKhata = { name, desc, biz, isDef, switchNow ->
+                        viewModel.createKhata(
+                            name = name,
+                            description = desc,
+                            businessName = biz,
+                            isDefault = isDef,
+                            switchImmediately = switchNow
+                        )
+                    },
+                    onUpdateKhata = { updated -> viewModel.updateKhata(updated) },
+                    onDeleteKhata = { id ->
+                        viewModel.deleteKhata(id)
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (isBangla) "খাতা মুছে ফেলা হয়েছে" else "Khata deleted"
+                            )
+                        }
+                    }
+                )
+            }
         }
     }
 
-    // Modal: Add / Switch Khata
+    // Modal: Quick Khata Switcher (from header)
     if (showKhataDialog) {
-        KhataManagementDialog(
+        KhataQuickSwitcherDialog(
             currentKhataId = activeKhata?.id ?: 1L,
             khatas = allKhatas,
+            pinnedKhataIds = pinnedKhataIds,
+            khataStatsMap = khataStatsMap,
             language = safeLanguage,
             onDismiss = { showKhataDialog = false },
-            onSelectKhata = { id -> viewModel.switchKhata(id) },
-            onCreateKhata = { name, desc, biz -> viewModel.createKhata(name, desc, biz) },
-            onRenameKhata = { khata -> viewModel.renameKhata(khata) },
-            onDeleteKhata = { id -> viewModel.deleteKhata(id) }
+            onSelectKhata = { id -> viewModel.switchKhata(id) }
         )
     }
 

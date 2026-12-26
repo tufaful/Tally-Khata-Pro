@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +59,8 @@ import com.example.domain.model.TransactionType
 import com.example.domain.pdf.ReceiptPdfGenerator
 import com.example.domain.security.SecurityUtils
 import com.example.domain.utils.BanglaUtils
+import com.example.ui.common.AttachmentPreviewDialog
+import com.example.ui.common.AttachmentThumbnail
 import com.example.ui.theme.TallyTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,6 +78,8 @@ fun ReceiptDialog(
     val isCredit = receipt.transactionType == TransactionType.CREDIT
     val colors = TallyTheme.colors
     var isGeneratingPdf by remember { mutableStateOf(false) }
+    val attachmentUri = receipt.attachmentUri?.takeIf { it.isNotBlank() }
+    var showAttachmentPreview by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -281,6 +287,47 @@ fun ReceiptDialog(
                                 }
                             }
 
+                            if (attachmentUri != null) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { showAttachmentPreview = true }
+                                        .testTag("btn_receipt_view_attachment")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AttachmentThumbnail(
+                                            uriString = attachmentUri,
+                                            contentDescription = if (isBangla) "সংযুক্ত ছবি দেখুন" else "View attached photo",
+                                            onClick = { showAttachmentPreview = true },
+                                            size = 48.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (isBangla) "সংযুক্ত ছবি / রসিদ" else "Attached Photo / Receipt",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = if (isBangla) "বড় করে দেখতে ট্যাপ করুন" else "Tap to view full image",
+                                                fontSize = 11.sp,
+                                                color = colors.mutedText
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = if (isBangla) "ধন্যবাদ! আবার আসবেন।" else "Thank you for your business!",
@@ -356,13 +403,7 @@ fun ReceiptDialog(
                                 "Dear ${receipt.customerName}, a ${if (isCredit) "credit" else "payment"} of $amountText was recorded at ${receipt.businessName}. Current status: $balanceText. Thank you."
                             }
                             val cleanPhone = SecurityUtils.sanitizePhoneForUri(receipt.customerPhone)
-                            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                data = Uri.fromParts("smsto", cleanPhone, null)
-                                putExtra("sms_body", smsText)
-                            }
-                            try {
-                                context.startActivity(smsIntent)
-                            } catch (_: Exception) {
+                            fun launchTextShareFallback() {
                                 try {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
@@ -382,6 +423,19 @@ fun ReceiptDialog(
                                     ).show()
                                 }
                             }
+                            if (cleanPhone.isNotEmpty()) {
+                                val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                    data = Uri.fromParts("smsto", cleanPhone, null)
+                                    putExtra("sms_body", smsText)
+                                }
+                                try {
+                                    context.startActivity(smsIntent)
+                                } catch (_: Exception) {
+                                    launchTextShareFallback()
+                                }
+                            } else {
+                                launchTextShareFallback()
+                            }
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -395,5 +449,13 @@ fun ReceiptDialog(
                 }
             }
         }
+    }
+
+    if (showAttachmentPreview && attachmentUri != null) {
+        AttachmentPreviewDialog(
+            uriString = attachmentUri,
+            isBangla = isBangla,
+            onDismiss = { showAttachmentPreview = false }
+        )
     }
 }

@@ -319,12 +319,17 @@ fun RemindersScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (customer != null && customer.phone.isNotEmpty()) {
-                                        val cleanPhone = SecurityUtils.sanitizePhoneForUri(customer.phone)
+                                    val cleanPhone = if (customer != null) {
+                                        SecurityUtils.sanitizePhoneForUri(customer.phone)
+                                    } else ""
+                                    if (customer != null && cleanPhone.isNotEmpty()) {
                                         OutlinedButton(
                                             onClick = {
                                                 try {
-                                                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
+                                                    val dialIntent = Intent(
+                                                        Intent.ACTION_DIAL,
+                                                        Uri.fromParts("tel", cleanPhone, null)
+                                                    )
                                                     context.startActivity(dialIntent)
                                                 } catch (_: Exception) {
                                                     Toast.makeText(

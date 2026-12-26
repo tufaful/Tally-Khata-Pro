@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
@@ -44,9 +45,11 @@ class UserPreferences(private val context: Context) {
         val KEY_PIN_SALT = stringPreferencesKey("pin_salt")
         val KEY_PIN_FAILED_ATTEMPTS = intPreferencesKey("pin_failed_attempts")
         val KEY_PIN_LOCKOUT_UNTIL = longPreferencesKey("pin_lockout_until")
+        val KEY_BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val KEY_AUTO_BACKUP = stringPreferencesKey("auto_backup")
         val KEY_LAST_AUTO_BACKUP_AT = longPreferencesKey("last_auto_backup_at")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val KEY_PINNED_KHATA_IDS = stringSetPreferencesKey("pinned_khata_ids")
 
         const val MAX_FAILED_PIN_ATTEMPTS = 5
         const val BASE_LOCKOUT_MS = 30_000L
@@ -54,6 +57,12 @@ class UserPreferences(private val context: Context) {
     }
 
     val activeKhataId: Flow<Long> = context.dataStore.data.map { it[KEY_ACTIVE_KHATA_ID] ?: 1L }
+    val pinnedKhataIds: Flow<Set<Long>> = context.dataStore.data.map { prefs ->
+        prefs[KEY_PINNED_KHATA_IDS]
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: emptySet()
+    }
     val businessName: Flow<String> = context.dataStore.data.map { prefs ->
         val stored = prefs[KEY_BUSINESS_NAME]
         if (!stored.isNullOrBlank()) stored
@@ -74,6 +83,7 @@ class UserPreferences(private val context: Context) {
     }
     val privacyMode: Flow<Boolean> = context.dataStore.data.map { it[KEY_PRIVACY_MODE] ?: false }
     val pinEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_PIN_ENABLED] ?: false }
+    val biometricEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_BIOMETRIC_ENABLED] ?: false }
     val pinLockoutUntil: Flow<Long> = context.dataStore.data.map { it[KEY_PIN_LOCKOUT_UNTIL] ?: 0L }
     val pinFailedAttempts: Flow<Int> = context.dataStore.data.map { it[KEY_PIN_FAILED_ATTEMPTS] ?: 0 }
 
@@ -90,6 +100,31 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setActiveKhataId(id: Long) {
         context.dataStore.edit { it[KEY_ACTIVE_KHATA_ID] = id }
+    }
+
+    suspend fun togglePinnedKhata(id: Long) {
+        val keyStr = id.toString()
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_PINNED_KHATA_IDS]?.toMutableSet() ?: mutableSetOf()
+            if (current.contains(keyStr)) {
+                current.remove(keyStr)
+            } else {
+                current.add(keyStr)
+            }
+            prefs[KEY_PINNED_KHATA_IDS] = current
+        }
+    }
+
+    suspend fun removePinnedKhata(id: Long) {
+        val keyStr = id.toString()
+        context.dataStore.edit { prefs ->
+            val current = prefs[KEY_PINNED_KHATA_IDS]
+            if (current != null && current.contains(keyStr)) {
+                val next = current.toMutableSet()
+                next.remove(keyStr)
+                prefs[KEY_PINNED_KHATA_IDS] = next
+            }
+        }
     }
 
     suspend fun setBusinessDetails(name: String, owner: String, phone: String, address: String) {
@@ -162,9 +197,21 @@ class UserPreferences(private val context: Context) {
                 it.remove(KEY_PIN_HASH)
                 it.remove(KEY_LEGACY_PIN_CODE)
                 it[KEY_PIN_ENABLED] = false
+                it[KEY_BIOMETRIC_ENABLED] = false
                 it[KEY_PIN_FAILED_ATTEMPTS] = 0
                 it[KEY_PIN_LOCKOUT_UNTIL] = 0L
             }
+        }
+    }
+
+    suspend fun setBiometricEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_BIOMETRIC_ENABLED] = enabled }
+    }
+
+    suspend fun resetPinAttempts() {
+        context.dataStore.edit {
+            it[KEY_PIN_FAILED_ATTEMPTS] = 0
+            it[KEY_PIN_LOCKOUT_UNTIL] = 0L
         }
     }
 

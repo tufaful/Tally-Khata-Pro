@@ -333,6 +333,9 @@ object LocalBackupManager {
                 obj.put("amount", t.amount)
                 obj.put("previousBalance", t.previousBalance)
                 obj.put("newBalance", t.newBalance)
+                if (t.quantity != null && t.quantity.isFinite()) obj.put("quantity", t.quantity)
+                if (t.unitPrice != null) obj.put("unitPrice", t.unitPrice)
+                if (t.discount != null) obj.put("discount", t.discount)
                 obj.put("note", t.note)
                 obj.put("category", t.category)
                 obj.put("attachmentUri", t.attachmentUri ?: "")
@@ -538,6 +541,15 @@ object LocalBackupManager {
                 } else {
                     TransactionType.CREDIT.name
                 }
+                val parsedQty = if (o.has("quantity") && !o.isNull("quantity")) {
+                    o.optDouble("quantity", Double.NaN).takeIf { it.isFinite() && it >= 0.0 }
+                } else null
+                val parsedUnitPrice = if (o.has("unitPrice") && !o.isNull("unitPrice")) {
+                    o.optLong("unitPrice", -1L).takeIf { it >= 0L }
+                } else null
+                val parsedDiscount = if (o.has("discount") && !o.isNull("discount")) {
+                    o.optLong("discount", -1L).takeIf { it >= 0L }
+                } else null
                 transactions.add(
                     TransactionEntity(
                         id = o.optLong("id"),
@@ -547,6 +559,9 @@ object LocalBackupManager {
                         amount = o.optLong("amount", 0L).coerceAtLeast(0L),
                         previousBalance = o.optLong("previousBalance", 0L),
                         newBalance = o.optLong("newBalance", 0L),
+                        quantity = parsedQty,
+                        unitPrice = parsedUnitPrice,
+                        discount = parsedDiscount,
                         note = SecurityUtils.sanitizeTextInput(o.optString("note", ""), 500),
                         category = SecurityUtils.sanitizeTextInput(o.optString("category", ""), 80),
                         attachmentUri = sanitizeStoredUri(context, o.optString("attachmentUri", "")),
@@ -731,6 +746,9 @@ object LocalBackupManager {
                 intent,
                 if (isBangla) "ব্যাকআপ শেয়ার করুন" else "Share Backup"
             )
+            if (context !is android.app.Activity) {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
             withContext(Dispatchers.Main) {
                 context.startActivity(chooser)
             }

@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.dao.KhataStatsRow
 import com.example.data.database.AppDatabase
 import com.example.data.entities.AuditLogEntity
 import com.example.data.entities.BackupEntity
@@ -39,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +81,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val pinEnabled: StateFlow<Boolean> = preferences.pinEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val biometricEnabled: StateFlow<Boolean> = preferences.biometricEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val pinLockoutUntil: StateFlow<Long> = preferences.pinLockoutUntil
@@ -135,6 +140,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val allKhatas: StateFlow<List<KhataEntity>> = repository.getActiveKhatas()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pinnedKhataIds: StateFlow<Set<Long>> = preferences.pinnedKhataIds
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val khataStatsMap: StateFlow<Map<Long, KhataStatsRow>> = repository.getAllKhataStats()
+        .map { rows -> rows.associateBy { it.khataId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // Active Khata object
     val activeKhata: StateFlow<KhataEntity?> = combine(activeKhataId, allKhatas) { id, list ->
@@ -343,15 +355,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val trashTransactions: StateFlow<List<TransactionEntity>> = repository.getTrashTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allCustomerNamesMap: StateFlow<Map<Long, String>> = combine(
-        rawCustomers,
-        trashCustomers
-    ) { active, trashed ->
-        buildMap {
-            for (c in active) put(c.id, c.name)
-            for (c in trashed) putIfAbsent(c.id, c.name)
+    val allCustomerNamesMap: StateFlow<Map<Long, String>> = repository.getAllCustomersFlow()
+        .map { customers ->
+            buildMap {
+                for (c in customers) {
+                    put(c.id, c.name)
+                }
+            }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // Audit Logs
     val auditLogs: StateFlow<List<AuditLogEntity>> = repository.getRecentAuditLogs(100)
@@ -374,6 +386,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unlockApp() {
         _isAppUnlocked.value = true
+    }
+
+    fun unlockWithBiometric() {
+        _isAppUnlocked.value = true
+        viewModelScope.launch {
+            preferences.resetPinAttempts()
+        }
     }
 
     fun lockApp() {
@@ -429,6 +448,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setBiometricEnabled(enabled)
+        }
+    }
+
     fun setAutoBackup(schedule: AutoBackupSchedule) {
         viewModelScope.launch {
             preferences.setAutoBackup(schedule)
@@ -452,10 +477,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createKhata(name: String, description: String = "", businessName: String = "", onCreated: ((Long) -> Unit)? = null) {
+    fun togglePinKhata(id: Long) {
         viewModelScope.launch {
-            val id = repository.createKhata(name, description, businessName)
-            preferences.setActiveKhataId(id)
+            preferences.togglePinnedKhata(id)
+        }
+    }
+
+    fun setDefaultKhata(id: Long) {
+        viewModelScope.launch {
+            repository.setDefaultKhata(id)
+        }
+    }
+
+    fun createKhata(
+        name: String,
+        description: String = "",
+        businessName: String = "",
+        isDefault: Boolean = false,
+        switchImmediately: Boolean = true,
+        onCreated: ((Long) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val id = repository.createKhata(
+                name = name,
+                description = description,
+                businessName = businessName,
+                isDefault = isDefault
+            )
+            if (switchImmediately) {
+                preferences.setActiveKhataId(id)
+            }
             onCreated?.invoke(id)
         }
     }
@@ -468,10 +519,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteKhata(id: Long) {
         viewModelScope.launch {
-            repository.deleteKhata(id)
-            val remaining = allKhatas.value.filter { it.id != id }
-            if (remaining.isNotEmpty()) {
-                preferences.setActiveKhataId(remaining.first().id)
+            val fallbackId = repository.deleteKhata(id)
+            preferences.removePinnedKhata(id)
+            if (activeKhataId.value == id && fallbackId != null) {
+                preferences.setActiveKhataId(fallbackId)
             }
         }
     }
@@ -700,12 +751,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             preferences.setBusinessDetails(businessName, ownerName, phone, "")
             preferences.setLanguage(language)
-            preferences.setOnboardingDone(true)
-            val current = activeKhata.value
+            val defaultId = repository.ensureDefaultKhata()
+            val current = repository.getKhataById(defaultId)
             if (current != null) {
                 val defaultKhataName = if (language == AppLanguage.BANGLA) "মূল খাতা" else "Main Ledger"
                 repository.updateKhata(current.copy(name = defaultKhataName, businessName = businessName))
+                preferences.setActiveKhataId(current.id)
             }
+            preferences.setOnboardingDone(true)
             _isAppUnlocked.value = true
         }
     }
@@ -713,10 +766,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun finishOnboarding(businessName: String, khataName: String, pin: String) {
         viewModelScope.launch {
             preferences.setBusinessDetails(businessName, "", "", "")
-            val defaultKhata = repository.getActiveKhatas()
-            val current = activeKhata.value
+            val defaultId = repository.ensureDefaultKhata()
+            val current = repository.getKhataById(defaultId)
             if (current != null) {
                 repository.updateKhata(current.copy(name = khataName, businessName = businessName))
+                preferences.setActiveKhataId(current.id)
             } else {
                 val newId = repository.createKhata(khataName, businessName = businessName, isDefault = true)
                 preferences.setActiveKhataId(newId)
@@ -807,9 +861,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromAutoDetectedBackup(file: File, onSuccess: (() -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             _isRestoringBackup.value = true
+            val existingReminders = repository.getAllRemindersSync()
             val payload = LocalBackupManager.restoreFromFile(getApplication(), file, repository, merge = false)
             if (payload != null) {
-                val primaryKhata = payload.khatas.firstOrNull { it.isDefault } ?: payload.khatas.firstOrNull()
+                for (oldReminder in existingReminders) {
+                    ReminderNotificationScheduler.cancelReminder(getApplication(), oldReminder.id)
+                }
+                rescheduleRestoredReminders(payload.customers, payload.reminders)
+                val primaryKhata = payload.khatas.firstOrNull { !it.isDeleted && it.isDefault }
+                    ?: payload.khatas.firstOrNull { !it.isDeleted }
+                    ?: payload.khatas.firstOrNull()
                 if (primaryKhata != null) {
                     preferences.setActiveKhataId(primaryKhata.id)
                     if (primaryKhata.businessName.isNotEmpty()) {
@@ -875,9 +936,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             _isRestoringBackup.value = true
+            val existingReminders = if (!merge) repository.getAllRemindersSync() else emptyList()
             val payload = LocalBackupManager.restoreFromFile(getApplication(), file, repository, merge)
             if (payload != null) {
-                val primaryKhata = payload.khatas.firstOrNull { it.isDefault } ?: payload.khatas.firstOrNull()
+                if (!merge) {
+                    for (oldReminder in existingReminders) {
+                        ReminderNotificationScheduler.cancelReminder(getApplication(), oldReminder.id)
+                    }
+                }
+                rescheduleRestoredReminders(payload.customers, payload.reminders)
+                val primaryKhata = payload.khatas.firstOrNull { !it.isDeleted && it.isDefault }
+                    ?: payload.khatas.firstOrNull { !it.isDeleted }
+                    ?: payload.khatas.firstOrNull()
                 if (primaryKhata != null) {
                     preferences.setActiveKhataId(primaryKhata.id)
                 }
@@ -891,6 +961,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             _isRestoringBackup.value = false
+        }
+    }
+
+    private fun rescheduleRestoredReminders(
+        customers: List<CustomerEntity>,
+        reminders: List<ReminderEntity>
+    ) {
+        val now = System.currentTimeMillis()
+        val isBangla = language.value == AppLanguage.BANGLA
+        val customersById = customers.associateBy { it.id }
+        for (r in reminders) {
+            val customer = customersById[r.customerId]
+            if (customer != null && !customer.isDeleted && !r.completed && r.dateTime > now + 5_000L) {
+                ReminderNotificationScheduler.scheduleReminder(
+                    context = getApplication(),
+                    reminderId = r.id,
+                    customerId = r.customerId,
+                    customerName = customer.name,
+                    note = r.note,
+                    triggerAtMs = r.dateTime,
+                    isBangla = isBangla
+                )
+            }
         }
     }
 
@@ -935,7 +1028,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transactionType = TransactionType.fromString(transaction.type),
             currentBalance = transaction.newBalance,
             note = transaction.note,
-            category = transaction.category
+            category = transaction.category,
+            attachmentUri = transaction.attachmentUri
         )
     }
 }

@@ -28,8 +28,10 @@ enum class ReportPeriod(val banglaLabel: String, val englishLabel: String) {
     TODAY("আজকে", "Today"),
     THIS_WEEK("এই সপ্তাহ", "This Week"),
     THIS_MONTH("এই মাস", "This Month"),
+    LAST_MONTH("গত মাস", "Last Month"),
     THIS_YEAR("এই বছর", "This Year"),
-    ALL_TIME("সর্বমোট", "All Time")
+    ALL_TIME("সর্বমোট", "All Time"),
+    CUSTOM("তারিখ বাছাই", "Custom")
 }
 
 enum class AppLanguage(val code: String, val displayName: String) {
@@ -77,7 +79,8 @@ data class ReceiptData(
     val transactionType: TransactionType,
     val currentBalance: Long,
     val note: String,
-    val category: String = ""
+    val category: String = "",
+    val attachmentUri: String? = null
 )
 
 data class ChartBarData(

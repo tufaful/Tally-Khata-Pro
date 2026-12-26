@@ -45,6 +45,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.domain.storage.AttachmentStorageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
 
 sealed interface AttachmentBitmapState {
     data object Loading : AttachmentBitmapState
@@ -64,9 +67,22 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
         value = withContext(Dispatchers.IO) {
             val uri = AttachmentStorageManager.resolveUri(uriString)
                 ?: return@withContext AttachmentBitmapState.Error
+            val localFile: File? = if (uri.scheme == "file") {
+                uri.path?.let { File(it) }?.takeIf { it.exists() && it.isFile && it.canRead() }
+                    ?: return@withContext AttachmentBitmapState.Error
+            } else {
+                null
+            }
+
+            fun openStream(): InputStream? = if (localFile != null) {
+                FileInputStream(localFile)
+            } else {
+                context.contentResolver.openInputStream(uri)
+            }
+
             try {
                 val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { stream ->
+                openStream()?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, boundsOpts)
                 } ?: return@withContext AttachmentBitmapState.Error
 
@@ -81,17 +97,24 @@ fun rememberDecodedAttachmentState(uriString: String?, maxDimensionPx: Int = 512
                     sampleSize *= 2
                 }
                 val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                val decoded = openStream()?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, decodeOpts)
                 } ?: return@withContext AttachmentBitmapState.Error
 
                 val orientation = try {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        ExifInterface(stream).getAttributeInt(
+                    if (localFile != null) {
+                        ExifInterface(localFile.absolutePath).getAttributeInt(
                             ExifInterface.TAG_ORIENTATION,
                             ExifInterface.ORIENTATION_NORMAL
                         )
-                    } ?: ExifInterface.ORIENTATION_NORMAL
+                    } else {
+                        openStream()?.use { stream ->
+                            ExifInterface(stream).getAttributeInt(
+                                ExifInterface.TAG_ORIENTATION,
+                                ExifInterface.ORIENTATION_NORMAL
+                            )
+                        } ?: ExifInterface.ORIENTATION_NORMAL
+                    }
                 } catch (_: Exception) {
                     ExifInterface.ORIENTATION_NORMAL
                 }

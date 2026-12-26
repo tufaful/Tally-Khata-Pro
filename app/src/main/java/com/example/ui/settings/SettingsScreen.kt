@@ -25,11 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
@@ -49,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,16 +71,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.preferences.PinVerificationResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AppThemeMode
 import com.example.ui.common.TallyHeader
+import com.example.ui.security.BiometricAuthHelper
+import com.example.ui.security.BiometricAvailability
 import com.example.ui.theme.TallyTheme
 
 @Composable
 fun SettingsScreen(
     khataName: String,
+    khataCount: Int = 1,
     businessName: String,
     ownerName: String,
     phone: String,
@@ -85,6 +94,7 @@ fun SettingsScreen(
     language: AppLanguage,
     themeMode: AppThemeMode,
     pinLockEnabled: Boolean,
+    biometricEnabled: Boolean = false,
     privacyMode: Boolean,
     onKhataClick: () -> Unit,
     onTogglePrivacy: () -> Unit,
@@ -92,18 +102,37 @@ fun SettingsScreen(
     onSetThemeMode: (AppThemeMode) -> Unit,
     onUpdateProfile: (businessName: String, ownerName: String, phone: String, address: String) -> Unit,
     onSetPinLock: (enabled: Boolean, pin: String) -> Unit,
+    onSetBiometricEnabled: (Boolean) -> Unit = {},
     onVerifyPin: (pin: String, onResult: (PinVerificationResult) -> Unit) -> Unit,
+    onNavigateToKhataManagement: () -> Unit = {},
     onNavigateToBackup: () -> Unit,
     onNavigateToTrash: () -> Unit,
     onNavigateToAuditLogs: () -> Unit
 ) {
     val isBangla = language == AppLanguage.BANGLA
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var biometricAvailability by remember(context) {
+        mutableStateOf(BiometricAuthHelper.checkAvailability(context))
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                biometricAvailability = BiometricAuthHelper.checkAvailability(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showDisablePinDialog by remember { mutableStateOf(false) }
     var showChangePinDialog by remember { mutableStateOf(false) }
+    var showBiometricEnrollDialog by remember { mutableStateOf(false) }
+    var showBiometricUnavailableDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -177,6 +206,38 @@ fun SettingsScreen(
 
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = TallyTheme.colors.mutedText)
                     }
+                }
+            }
+
+            item {
+                Text(
+                    text = if (isBangla) "খাতা ও ব্যবসা" else "Ledgers & Business",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            item {
+                val countLabel = if (isBangla) {
+                    val countBn = com.example.domain.utils.BanglaUtils.toBanglaDigits(khataCount.toLong())
+                    "সক্রিয়: $khataName • মোট $countBn টি খাতা"
+                } else {
+                    "Active: $khataName • $khataCount ledger${if (khataCount == 1) "" else "s"}"
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    SettingsItemRow(
+                        icon = Icons.Outlined.Book,
+                        title = if (isBangla) "খাতা ম্যানেজমেন্ট" else "Khata Management",
+                        subtitle = countLabel,
+                        onClick = onNavigateToKhataManagement,
+                        testTag = "btn_nav_khata_management"
+                    )
                 }
             }
 
@@ -300,6 +361,87 @@ fun SettingsScreen(
                                 onClick = { showChangePinDialog = true },
                                 testTag = "btn_change_pin"
                             )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Fingerprint,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.padding(end = 8.dp)) {
+                                        Text(
+                                            text = if (isBangla) "ফিঙ্গারপ্রিন্ট ও বায়োমেট্রিক লক" else "Fingerprint & Biometric",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = when (biometricAvailability) {
+                                                BiometricAvailability.AVAILABLE -> {
+                                                    if (biometricEnabled) {
+                                                        if (isBangla) "ফিঙ্গারপ্রিন্ট, ফেস বা ডিভাইস লক সক্রিয়"
+                                                        else "Fingerprint, face & device lock enabled"
+                                                    } else {
+                                                        if (isBangla) "অ্যাপ খুললে বায়োমেট্রিক দিয়ে আনলক করুন"
+                                                        else "Unlock with fingerprint, face, or device lock"
+                                                    }
+                                                }
+                                                BiometricAvailability.NOT_ENROLLED -> {
+                                                    if (isBangla) "ফোনে কোনো ফিঙ্গারপ্রিন্ট বা স্ক্রিন লক সেট করা নেই"
+                                                    else "No biometric or screen lock enrolled on device"
+                                                }
+                                                BiometricAvailability.UNAVAILABLE -> {
+                                                    if (isBangla) "এই ডিভাইসে বায়োমেট্রিক সুবিধা উপলব্ধ নয়"
+                                                    else "Biometric hardware unavailable on this device"
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TallyTheme.colors.mutedText
+                                        )
+                                    }
+                                }
+                                Switch(
+                                    checked = biometricEnabled && biometricAvailability == BiometricAvailability.AVAILABLE,
+                                    onCheckedChange = { isChecked ->
+                                        if (!isChecked) {
+                                            onSetBiometricEnabled(false)
+                                        } else {
+                                            val latest = BiometricAuthHelper.checkAvailability(context)
+                                            biometricAvailability = latest
+                                            when (latest) {
+                                                BiometricAvailability.AVAILABLE -> {
+                                                    onSetBiometricEnabled(true)
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (isBangla) "বায়োমেট্রিক আনলক চালু হয়েছে"
+                                                        else "Biometric unlock enabled",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                                BiometricAvailability.NOT_ENROLLED -> {
+                                                    showBiometricEnrollDialog = true
+                                                }
+                                                BiometricAvailability.UNAVAILABLE -> {
+                                                    showBiometricUnavailableDialog = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("biometric_lock_switch")
+                                )
+                            }
                         }
                     }
                 }
@@ -709,6 +851,84 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { if (!isChecking) showChangePinDialog = false }) {
                     Text(if (isBangla) "বাতিল" else "Cancel")
+                }
+            }
+        )
+    }
+
+    // Biometric Enrollment Required Dialog
+    if (showBiometricEnrollDialog) {
+        AlertDialog(
+            onDismissRequest = { showBiometricEnrollDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = if (isBangla) "ডিভাইস লক সেট করা প্রয়োজন" else "Device Security Required",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isBangla) {
+                        "এই সুবিধাটি ব্যবহার করতে প্রথমে আপনার ফোনের সেটিংস থেকে ফিঙ্গারপ্রিন্ট, ফেস আনলক বা স্ক্রিন লক যুক্ত করুন।"
+                    } else {
+                        "To use biometric unlock, please set up a fingerprint, face unlock, or screen lock in your phone's Security settings first."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBiometricEnrollDialog = false
+                        BiometricAuthHelper.openSecurityOrBiometricEnrollSettings(context)
+                    }
+                ) {
+                    Text(if (isBangla) "সেটিংস খুলুন" else "Open Settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBiometricEnrollDialog = false }) {
+                    Text(if (isBangla) "বাতিল" else "Cancel")
+                }
+            }
+        )
+    }
+
+    // Biometric Unavailable Dialog
+    if (showBiometricUnavailableDialog) {
+        AlertDialog(
+            onDismissRequest = { showBiometricUnavailableDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = if (isBangla) "বায়োমেট্রিক উপলব্ধ নয়" else "Biometric Unavailable",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = if (isBangla) {
+                        "এই ডিভাইসে বর্তমানে ফিঙ্গারপ্রিন্ট বা বায়োমেট্রিক হার্ডওয়্যার সক্রিয় নয়।"
+                    } else {
+                        "Biometric authentication hardware is not available or disabled on this device."
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showBiometricUnavailableDialog = false }) {
+                    Text(if (isBangla) "ঠিক আছে" else "OK")
                 }
             }
         )

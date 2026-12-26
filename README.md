@@ -31,7 +31,8 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 
 ### Highlights:
 - **100% Offline & Private:** Zero third-party telemetry, ads, or unauthorized cloud tracking. Your business data stays strictly yours.
-- **Accurate Balance Calculation:** Automatically computes real-time dues, receivables, and payables across all customers.
+- **Accurate Balance Calculation:** Automatically computes real-time dues, receivables, and payables across all customers and ledgers.
+- **Multi-Khata Management:** Switch quickly between ledgers from the home header or manage, pin, edit, and set default khatas from Settings.
 - **Voice Transaction Support:** Speak natural phrases to quickly populate amounts and transaction notes.
 - **Digital Receipts:** Generate printable, professional transaction vouchers to share with customers via WhatsApp, Messenger, or SMS.
 - **Bilingual Experience:** Full Bangla & English support with bundled **Hind Siliguri** typography and tabular numerals (`tnum`) for neatly aligned financial amounts.
@@ -43,19 +44,19 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 
 | Feature | Description |
 | :--- | :--- |
-| **Multi-Khata Management** | Organize separate ledgers for multiple stores, wholesale businesses, or personal accounts. |
+| **Multi-Khata Management** | Quick ledger switcher in the header plus a dedicated **Khata Management** screen in Settings with per-khata customer & credit/payment stats, khata pinning, default ledger selection, shop name & note editing, and safe deletion. |
 | **Customer Credit Ledger** | Keep detailed records of balances, contact numbers, transaction history, and custom notes. |
 | **Smart Voice Entry** | Speech-to-text input supporting Bangla/English phrases, word amounts (including lakh), comma-formatted numbers, searchable customer picker, and safe confirmation review. |
 | **Built-in Calculator** | Quick inline arithmetic and itemized `Qty × Price − Discount` calculation with proper rounding and comma support. |
-| **Digital Memo & Voucher** | One-tap digital PDF receipt generation with ellipsized layout, post-save snackbar shortcut, and instant sharing with error feedback. |
-| **Dedicated PDF & CSV Reports** | Multi-page A4 PDF report template (`ReportPdfGenerator`) with KPI summary cards and 50-page truncation notice, plus formula-safe CSV export. |
-| **Receipt Photo Attachments** | Zero-permission Android Photo Picker (`PickVisualMedia`), app-private storage, EXIF orientation correction, error-state preview, and automatic orphan cleanup. |
-| **Due Payment Reminders** | Local scheduled notification alerts with future-time validation, reboot rescheduling, and cross-khata customer deep-linking. |
+| **Digital Memo & Voucher** | One-tap digital PDF receipt generation with ellipsized layout, post-save snackbar shortcut, and instant sharing with fallback handling when a customer phone number is absent. |
+| **Dedicated PDF & CSV Reports** | Multi-page A4 PDF report template (`ReportPdfGenerator`) with KPI summary cards and 50-page truncation notice, segmented All/Due/Paid tabs, custom date-range picker with fast month/year dropdowns & quick presets (7/30 days, last year), and formula-safe CSV export. |
+| **Receipt Photo Attachments** | Zero-permission Android Photo Picker (`PickVisualMedia`), app-private storage with collision-safe filenames, EXIF orientation correction, error-state preview, and automatic orphan cleanup. |
+| **Due Payment Reminders** | Local scheduled notification alerts with future-time validation, reboot rescheduling, automatic rescheduling on backup restore, and cross-khata customer deep-linking. |
 | **Interactive Charts** | Animated credit and payment bar charts with chronological day buckets, compact month labels, TalkBack semantics, and virtualized report lists. |
-| **Recycle Bin (Trash)** | Soft-delete protection allowing 30-day recovery of deleted customers and transactions, plus permanent cleanup of associated attachments and reminders. |
-| **Audit Logs & History** | Comprehensive chronological timeline of all ledger edits and entry changes. |
-| **Automated & Manual Backup** | Background auto-backup scheduling, Android 11+ Scoped Storage writability fallback, cache-first SAF import validation, and SHA-256 checksums. |
-| **Hardened PIN Lock Security** | Salted PBKDF2-HMAC-SHA256 PIN hashing with atomic failed-attempt tracking and persistent brute-force lockout. |
+| **Recycle Bin (Trash)** | Soft-delete protection isolating trashed customers' transactions and reminders from active views, allowing 30-day recovery or permanent cleanup of associated attachments and reminders. |
+| **Audit Logs & History** | Comprehensive chronological timeline of all ledger edits, customer creations/restores, and entry changes. |
+| **Automated & Manual Backup** | Background auto-backup scheduling, Android 11+ Scoped Storage writability fallback, cache-first SAF import validation, full itemized field preservation (`quantity`, `unitPrice`, `discount`), and SHA-256 checksums. |
+| **Hardened PIN & Biometric Lock** | Salted PBKDF2-HMAC-SHA256 PIN hashing, persistent brute-force lockout, and native Android `BiometricPrompt` unlock (fingerprint, face unlock, or device screen credential) with optional auto-prompt on launch. |
 | **Privacy Mode & Screen Guard** | Mask financial balances in public and block screenshots/task-switcher previews via `FLAG_SECURE`. |
 | **Bilingual M3 Design** | Clean Bangla & English Material Design 3 UI with an Emerald Teal brand palette, dedicated `onCredit`/`onPayment` dark-mode contrast tokens, bundled Hind Siliguri font, and light/dark modes. |
 
@@ -104,7 +105,7 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
    ```
 
 2. **Open in Android Studio:**
-   * Select **File > Open** and choose the `Tally-Khata-Pro` directory.
+   * Select **File > Open** and choose the `TallyKhata-Pro` directory.
    * Wait for Gradle to finish syncing project dependencies.
 
 3. **Build the Debug APK:**
@@ -114,10 +115,11 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
    The compiled APK will be generated at:
    `app/build/outputs/apk/debug/app-debug.apk`
 
-4. **Run Unit Tests:**
+4. **Run Unit & Robolectric Tests:**
    ```bash
-   ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityUtilsUnitTest" --tests "com.example.VoiceTransactionParserUnitTest" --tests "com.example.ExampleUnitTest" --tests "com.example.EditTransactionTest"
+   ./gradlew :app:testDebugUnitTest
    ```
+   This runs all local JVM and Robolectric test suites (`EditTransactionTest`, `SecurityAndOptimizationTest`, `SecurityUtilsUnitTest`, `VoiceTransactionParserUnitTest`, `ExampleRobolectricTest`, and `ExampleUnitTest`).
 
 > **Note:** An `.env.example` placeholder file is included in the repository root for the Secrets Gradle Plugin; no API keys are required because the app runs completely offline.
 
@@ -126,12 +128,14 @@ TallyKhata Pro replaces traditional paper ledgers with a lightning-fast, secure,
 ## 🛠 Tech Stack & Architecture
 
 - **Language:** [Kotlin 2.2+](https://kotlinlang.org/) (Coroutines, StateFlow, Flow)
-- **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3) & custom semantic theme tokens (`TallyTheme.colors`)
+- **UI Framework:** [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material Design 3 (M3), Navigation Compose, Edge-to-Edge insets & custom semantic theme tokens (`TallyTheme.colors`)
 - **Typography:** Bundled **Hind Siliguri** (`res/font/hind_siliguri.ttf`) with tabular numerals (`tnum`) for crisp Bangla & English readability
 - **Architecture Pattern:** MVVM (Model-View-ViewModel) with Clean Unidirectional Data Flow
 - **Local Persistence:** [Room Database 2.7](https://developer.android.com/training/data-storage/room) (SQLite ORM) with DAOs and atomic `withTransaction` operations
-- **Preferences:** [Jetpack DataStore 1.1](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences & security states
+- **Preferences:** [Jetpack DataStore 1.1](https://developer.android.com/topic/libraries/architecture/datastore) for app preferences, pinned khatas & security states
+- **Authentication:** [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) (`BiometricPrompt`) alongside PBKDF2-HMAC-SHA256 PIN verification
 - **Asynchronous Processing:** Kotlin Coroutines (`viewModelScope`, `Dispatchers.IO`, `Dispatchers.Default`)
+- **Testing:** JUnit 4, Kotlinx Coroutines Test, Robolectric & Roborazzi
 - **Build System:** Gradle (Kotlin DSL - `.gradle.kts`), AGP 9.1+, KSP, and R8 code/resource shrinking for release builds
 
 ---
@@ -145,7 +149,7 @@ app/src/main/
 │   │   ├── dao/                   # AuditLog, Backup, Customer, Khata, Reminder & Transaction DAOs
 │   │   ├── database/              # Room database configuration (AppDatabase)
 │   │   ├── entities/              # Room entities (Khata, Customer, Transaction, Reminder, AuditLog, Backup)
-│   │   ├── preferences/           # Salted PIN hashing, DataStore preferences & lockout state
+│   │   ├── preferences/           # Salted PIN hashing, DataStore preferences, pinned khatas & lockout state
 │   │   └── repository/            # Repository layer with atomic db.withTransaction operations
 │   ├── domain/
 │   │   ├── backup/                # LocalBackupManager with SHA-256 verification, Scoped Storage fallback & cache-first import
@@ -164,26 +168,29 @@ app/src/main/
 │   │   ├── common/                # Shared M3 headers, ledger rows, EXIF-aware AttachmentImage & empty states
 │   │   ├── customer/              # Customer list, detail ledger view & AddCustomerDialog
 │   │   ├── home/                  # Dashboard summary cards, quick actions & animated 7-day chart
-│   │   ├── khata/                 # KhataManagementDialog for multi-ledger switching
+│   │   ├── khata/                 # KhataManagementDialog (quick switcher) & KhataManagementScreen (full management)
 │   │   ├── navigation/            # TallyNavHost & bottom navigation bar
 │   │   ├── onboarding/            # OnboardingScreen with initial language & shop setup
 │   │   ├── receipt/               # Digital receipt preview & share dialog
 │   │   ├── reminders/             # Due payment reminders screen with future-time & notification checks
-│   │   ├── reports/               # Financial reports, virtualized list, animated charts, CSV & PDF export
-│   │   ├── security/              # PinLockScreen with live lockout countdown timer
-│   │   ├── settings/              # Business profile, theme, language, PIN lock (enable/change/disable) & About dialog
+│   │   ├── reports/               # ReportsScreen, ReportCalculations, segmented tabs, charts, custom date picker & exports
+│   │   ├── security/              # PinLockScreen with live lockout countdown & BiometricAuthHelper
+│   │   ├── settings/              # Business profile, theme, language, PIN/biometric lock & Khata Management navigation
 │   │   ├── theme/                 # M3 ColorScheme, TallyTheme semantic colors (`onCredit`/`onPayment`), Typography & Shapes
 │   │   ├── transaction/           # Add, Edit & Options dialogs with attachment lifecycle cleanup
 │   │   ├── trash/                 # Recycle bin with 30-day restore/cleanup
 │   │   ├── voice/                 # VoiceEntryDialog with searchable customer picker
 │   │   ├── MainViewModel.kt       # Central state holder with background calculation
 │   │   └── MainViewModelFactory.kt
-│   └── MainActivity.kt            # WindowManager FLAG_SECURE & lifecycle-aware locking
+│   └── MainActivity.kt            # FragmentActivity hosting BiometricPrompt, FLAG_SECURE & lifecycle auto-lock
 └── res/
-    ├── drawable/
-    │   └── ic_stat_reminder.xml   # Notification status icon for scheduled reminders
-    └── font/
-        └── hind_siliguri.ttf      # Bundled Bangla & English UI font
+    ├── drawable/                  # Notification status icons & vector drawables
+    ├── font/
+    │   └── hind_siliguri.ttf      # Bundled Bangla & English UI font
+    ├── mipmap-*/                  # Adaptive launcher icons
+    ├── values/                    # Default (Bangla) strings, themes & resources
+    ├── values-en/                 # English localization strings
+    └── xml/                       # FileProvider paths & backup extraction rules
 ```
 
 ---
@@ -194,6 +201,7 @@ TallyKhata Pro is engineered with strict privacy safeguards:
 
 - **100% On-Device Storage:** All financial records reside strictly in a local SQLite Room database.
 - **Salted PBKDF2-HMAC-SHA256 PIN Hashing:** Passcodes are derived with unique 16-byte random salts and 100,000 iterations. Plaintext PINs are never persisted or exposed.
+- **Native Biometric & Device Credential Unlock:** Optional `BiometricPrompt` integration supports fingerprint, face unlock, and device lock credentials when PIN Lock is active, with automatic background re-lock on app exit (`onStop`).
 - **Persistent Brute-Force Lockout:** Repeated wrong PIN attempts trigger atomic attempt updates and an automatic exponential backoff lockout preserved across app restarts.
 - **Task Switcher & Screenshot Guard:** Dynamic `FLAG_SECURE` blocks screen capture and obscures financial figures in Android's Recents screen when PIN Lock or Privacy Mode is active.
 - **Integrity-Verified Backups:** Backup files enforce directory boundary confinement, cache-first import validation, strict size caps, and SHA-256 payload checksum validation.

@@ -431,7 +431,7 @@ fun AddTransactionDialog(
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { input ->
-                        amountInput = BanglaUtils.toEnglishDigits(input).filter { it.isDigit() }
+                        amountInput = BanglaUtils.toEnglishDigits(input).filter { it.isDigit() }.take(12)
                     },
                     placeholder = { Text(if (isBangla) "০" else "0", fontSize = 20.sp) },
                     prefix = { Text("৳ ", fontSize = 20.sp, fontWeight = FontWeight.Bold) },
@@ -490,7 +490,7 @@ fun AddTransactionDialog(
                                         calcExprInput = it
                                         val result = CalculatorEngine.evaluateExpression(it)
                                         if (result != null && result >= 0L) {
-                                            amountInput = result.toString()
+                                            amountInput = result.toString().take(12)
                                         }
                                     },
                                     placeholder = {
@@ -518,7 +518,7 @@ fun AddTransactionDialog(
                                     OutlinedTextField(
                                         value = calcPriceInput,
                                         onValueChange = { raw ->
-                                            val clean = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                                            val clean = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }.take(12)
                                             calcPriceInput = clean
                                             amountInput = calculateItemizedAmount(calcQtyInput, clean, calcDiscountInput)
                                         },
@@ -531,7 +531,7 @@ fun AddTransactionDialog(
                                     OutlinedTextField(
                                         value = calcDiscountInput,
                                         onValueChange = { raw ->
-                                            val clean = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                                            val clean = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }.take(12)
                                             calcDiscountInput = clean
                                             amountInput = calculateItemizedAmount(calcQtyInput, calcPriceInput, clean)
                                         },
@@ -825,7 +825,10 @@ fun AddTransactionDialog(
                     it.businessName.contains(q, ignoreCase = true)
             }
         }
-        Dialog(onDismissRequest = { showCustomerPicker = false }) {
+        Dialog(onDismissRequest = {
+            showCustomerPicker = false
+            customerSearchQuery = ""
+        }) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -875,7 +878,10 @@ fun AddTransactionDialog(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
-                        onClick = { showCustomerPicker = false },
+                        onClick = {
+                            showCustomerPicker = false
+                            customerSearchQuery = ""
+                        },
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Text(if (isBangla) "বন্ধ করুন" else "Close")
@@ -908,7 +914,7 @@ internal fun filterDecimalInput(raw: String): String {
             seenDot = true
         }
     }
-    return sb.toString()
+    return sb.toString().take(10)
 }
 
 private fun calculateItemizedAmount(qtyStr: String, priceStr: String, discStr: String): String {
@@ -916,5 +922,5 @@ private fun calculateItemizedAmount(qtyStr: String, priceStr: String, discStr: S
     val p = BanglaUtils.parseLongSafe(priceStr) ?: 0L
     val d = BanglaUtils.parseLongSafe(discStr) ?: 0L
     val tot = CalculatorEngine.calculateItemTotal(q, p, d)
-    return tot.toString()
+    return tot.toString().take(12)
 }

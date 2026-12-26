@@ -1,14 +1,21 @@
 package com.example
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.database.AppDatabase
+import com.example.data.entities.CustomerEntity
+import com.example.data.entities.KhataEntity
 import com.example.data.preferences.PinVerificationResult
 import com.example.data.preferences.UserPreferences
+import com.example.data.repository.TallyRepository
 import com.example.domain.backup.LocalBackupManager
+import com.example.domain.model.TransactionType
 import com.example.domain.security.SecurityUtils
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -100,6 +107,50 @@ class SecurityAndOptimizationTest {
             assertNull("Tampered backup with mismatched checksum must be rejected", parsed)
         } finally {
             tamperedFile.delete()
+        }
+    }
+
+    @Test
+    fun `backup roundtrip preserves transaction quantity unitPrice and discount`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        var createdFile: File? = null
+        try {
+            val repository = TallyRepository(db)
+            val kId = db.khataDao().insertKhata(
+                KhataEntity(name = "টেস্ট খাতা", businessName = "টেস্ট স্টোর", isDefault = true)
+            )
+            val cId = db.customerDao().insertCustomer(
+                CustomerEntity(khataId = kId, name = "করিম", phone = "01811111111")
+            )
+            val tId = repository.addTransaction(
+                khataId = kId,
+                customerId = cId,
+                type = TransactionType.CREDIT,
+                amount = 1150L,
+                quantity = 2.5,
+                unitPrice = 500L,
+                discount = 100L,
+                note = "চাল ও ডাল"
+            )
+
+            val backupRecord = LocalBackupManager.createBackup(context, repository)
+            assertNotNull("Backup creation must succeed", backupRecord)
+            createdFile = File(backupRecord!!.filePath)
+
+            val parsed = LocalBackupManager.parseBackupFile(context, createdFile)
+            assertNotNull("Created backup must parse cleanly", parsed)
+            val txn = parsed!!.transactions.find { it.id == tId }
+            assertNotNull("Backed-up transaction must exist", txn)
+            assertEquals(1150L, txn!!.amount)
+            assertEquals(2.5, txn.quantity!!, 0.0001)
+            assertEquals(500L, txn.unitPrice)
+            assertEquals(100L, txn.discount)
+        } finally {
+            createdFile?.delete()
+            db.close()
         }
     }
 }

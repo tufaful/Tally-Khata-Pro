@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,7 +117,7 @@ fun AddCustomerDialog(
                 // Name
                 OutlinedTextField(
                     value = nameInput,
-                    onValueChange = { nameInput = it },
+                    onValueChange = { nameInput = it.take(120) },
                     label = { Text(if (isBangla) "কাস্টমারের নাম *" else "Customer Name *") },
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                     modifier = Modifier
@@ -130,7 +131,7 @@ fun AddCustomerDialog(
                 // Phone
                 OutlinedTextField(
                     value = phoneInput,
-                    onValueChange = { phoneInput = it },
+                    onValueChange = { phoneInput = it.take(30) },
                     label = { Text(if (isBangla) "মোবাইল নম্বর" else "Phone Number") },
                     placeholder = { Text("017XXXXXXXX") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -194,6 +195,7 @@ fun AddCustomerDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (initialBalanceType == TransactionType.CREDIT) colors.credit else Color.Transparent)
                             .clickable { initialBalanceType = TransactionType.CREDIT }
@@ -211,6 +213,7 @@ fun AddCustomerDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (initialBalanceType == TransactionType.PAYMENT) colors.payment else Color.Transparent)
                             .clickable { initialBalanceType = TransactionType.PAYMENT }
@@ -231,7 +234,7 @@ fun AddCustomerDialog(
                 OutlinedTextField(
                     value = initialBalanceInput,
                     onValueChange = { raw ->
-                        initialBalanceInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                        initialBalanceInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }.take(12)
                     },
                     placeholder = { Text("0") },
                     prefix = { Text("৳ ") },

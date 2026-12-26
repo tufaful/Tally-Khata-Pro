@@ -14,6 +14,13 @@ data class CustomerBalanceSummary(
     val totalPayable: Long = 0L
 )
 
+data class KhataStatsRow(
+    val khataId: Long,
+    val customerCount: Int = 0,
+    val totalReceivable: Long = 0L,
+    val totalPayable: Long = 0L
+)
+
 @Dao
 interface CustomerDao {
     @Query("SELECT * FROM customers WHERE khataId = :khataId AND isDeleted = 0 ORDER BY lastTransactionDate DESC, name ASC")
@@ -39,7 +46,7 @@ interface CustomerDao {
     @Query("SELECT COUNT(*) FROM customers WHERE khataId = :khataId AND isDeleted = 0")
     fun getCustomerCountByKhata(khataId: Long): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0")
+    @Query("SELECT COUNT(*) FROM customers WHERE isDeleted = 0 AND khataId IN (SELECT id FROM khatas WHERE isDeleted = 0)")
     suspend fun getTotalActiveCustomerCount(): Int
 
     @Query("SELECT SUM(currentBalance) FROM customers WHERE khataId = :khataId AND isDeleted = 0 AND currentBalance > 0")
@@ -57,6 +64,18 @@ interface CustomerDao {
         WHERE khataId = :khataId AND isDeleted = 0
     """)
     fun getCustomerBalanceSummary(khataId: Long): Flow<CustomerBalanceSummary>
+
+    @Query("""
+        SELECT 
+            khataId as khataId,
+            COUNT(*) as customerCount,
+            COALESCE(SUM(CASE WHEN currentBalance > 0 THEN currentBalance ELSE 0 END), 0) as totalReceivable,
+            COALESCE(SUM(CASE WHEN currentBalance < 0 THEN ABS(currentBalance) ELSE 0 END), 0) as totalPayable
+        FROM customers 
+        WHERE isDeleted = 0 AND khataId IN (SELECT id FROM khatas WHERE isDeleted = 0)
+        GROUP BY khataId
+    """)
+    fun getAllKhataStats(): Flow<List<KhataStatsRow>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustomer(customer: CustomerEntity): Long
@@ -79,8 +98,11 @@ interface CustomerDao {
     @Query("DELETE FROM customers WHERE isDeleted = 1")
     suspend fun emptyTrash()
 
-    @Query("SELECT * FROM customers WHERE isDeleted = 0")
+    @Query("SELECT * FROM customers WHERE isDeleted = 0 AND khataId IN (SELECT id FROM khatas WHERE isDeleted = 0)")
     suspend fun getAllActiveCustomersSync(): List<CustomerEntity>
+
+    @Query("SELECT * FROM customers")
+    fun getAllCustomersFlow(): Flow<List<CustomerEntity>>
 
     @Query("SELECT * FROM customers")
     suspend fun getAllCustomersSync(): List<CustomerEntity>

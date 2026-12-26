@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +34,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +55,8 @@ import com.example.data.entities.TransactionEntity
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.TransactionType
 import com.example.domain.utils.BanglaUtils
+import com.example.ui.common.AttachmentPreviewDialog
+import com.example.ui.common.AttachmentThumbnail
 import com.example.ui.theme.TallyTheme
 
 @Composable
@@ -72,6 +81,8 @@ fun TransactionOptionsDialog(
         if (isBangla) "জমা" else "Payment"
     }
     val customerName = customer?.name ?: if (isBangla) "কাস্টমার" else "Customer"
+    val attachmentUri = transaction.attachmentUri?.takeIf { it.isNotBlank() }
+    var showAttachmentPreview by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -88,6 +99,7 @@ fun TransactionOptionsDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp)
             ) {
                 // Header
@@ -216,6 +228,48 @@ fun TransactionOptionsDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+
+                        if (attachmentUri != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showAttachmentPreview = true }
+                                    .testTag("btn_options_attachment_thumbnail")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AttachmentThumbnail(
+                                        uriString = attachmentUri,
+                                        contentDescription = if (isBangla) "সংযুক্ত ছবি দেখুন" else "View attached photo",
+                                        onClick = { showAttachmentPreview = true },
+                                        size = 48.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isBangla) "সংযুক্ত ছবি / রসিদ" else "Attached Photo / Receipt",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isBangla) "বড় করে দেখতে ট্যাপ করুন" else "Tap to view full image",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -230,6 +284,18 @@ fun TransactionOptionsDialog(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
+
+                if (attachmentUri != null) {
+                    OptionActionRow(
+                        icon = Icons.Outlined.Image,
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        title = if (isBangla) "সংযুক্ত ছবি দেখুন" else "View Attached Photo",
+                        subtitle = if (isBangla) "রসিদ বা পণ্যের ছবি বড় করে দেখুন" else "Open full-size receipt or product photo",
+                        testTag = "btn_transaction_option_attachment",
+                        onClick = { showAttachmentPreview = true }
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 OptionActionRow(
                     icon = Icons.Default.Edit,
@@ -284,6 +350,14 @@ fun TransactionOptionsDialog(
                 }
             }
         }
+    }
+
+    if (showAttachmentPreview && attachmentUri != null) {
+        AttachmentPreviewDialog(
+            uriString = attachmentUri,
+            isBangla = isBangla,
+            onDismiss = { showAttachmentPreview = false }
+        )
     }
 }
 

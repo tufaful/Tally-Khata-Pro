@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.dao.CustomerBalanceSummary
+import com.example.data.dao.KhataStatsRow
 import com.example.data.dao.TransactionSummaryStats
 import com.example.data.database.AppDatabase
 import com.example.data.entities.AuditLogEntity
@@ -40,55 +41,115 @@ class TallyRepository(private val db: AppDatabase) {
         khataDao.getKhataById(id)
     }
 
-    suspend fun createKhata(name: String, description: String = "", businessName: String = "", isDefault: Boolean = false): Long = withContext(Dispatchers.IO) {
-        if (isDefault) {
-            khataDao.clearDefaultKhata()
+    suspend fun createKhata(
+        name: String,
+        description: String = "",
+        businessName: String = "",
+        isDefault: Boolean = false
+    ): Long = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val cleanName = SecurityUtils.sanitizeTextInput(name, 80)
+            val cleanDesc = SecurityUtils.sanitizeTextInput(description, 200)
+            val cleanBiz = SecurityUtils.sanitizeTextInput(businessName, 120)
+            if (isDefault) {
+                khataDao.clearDefaultKhata()
+            }
+            val id = khataDao.insertKhata(
+                KhataEntity(
+                    name = cleanName,
+                    description = cleanDesc,
+                    businessName = cleanBiz,
+                    isDefault = isDefault
+                )
+            )
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = id,
+                    action = "KHATA_CREATED",
+                    entityType = "KHATA",
+                    entityId = id,
+                    description = "নতুন খাতা তৈরি: $cleanName"
+                )
+            )
+            id
         }
-        val id = khataDao.insertKhata(
-            KhataEntity(
-                name = name,
-                description = description,
-                businessName = businessName,
-                isDefault = isDefault
-            )
-        )
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = id,
-                action = "KHATA_CREATED",
-                entityType = "KHATA",
-                entityId = id,
-                description = "নতুন খাতা তৈরি: $name"
-            )
-        )
-        id
     }
 
     suspend fun updateKhata(khata: KhataEntity) = withContext(Dispatchers.IO) {
-        khataDao.updateKhata(khata)
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = khata.id,
-                action = "KHATA_UPDATED",
-                entityType = "KHATA",
-                entityId = khata.id,
-                description = "খাতার নাম পরিবর্তন: ${khata.name}"
+        db.withTransaction {
+            val cleanName = SecurityUtils.sanitizeTextInput(khata.name, 80)
+            val cleanDesc = SecurityUtils.sanitizeTextInput(khata.description, 200)
+            val cleanBiz = SecurityUtils.sanitizeTextInput(khata.businessName, 120)
+            if (khata.isDefault) {
+                khataDao.clearDefaultKhata()
+            }
+            val updated = khata.copy(
+                name = cleanName,
+                description = cleanDesc,
+                businessName = cleanBiz,
+                updatedAt = System.currentTimeMillis()
             )
-        )
+            khataDao.updateKhata(updated)
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = updated.id,
+                    action = "KHATA_UPDATED",
+                    entityType = "KHATA",
+                    entityId = updated.id,
+                    description = "খাতা তথ্য আপডেট: $cleanName"
+                )
+            )
+        }
     }
 
-    suspend fun deleteKhata(id: Long) = withContext(Dispatchers.IO) {
-        if (khataDao.getActiveKhataCount() <= 1) return@withContext
-        khataDao.softDeleteKhata(id)
-        auditLogDao.insertLog(
-            AuditLogEntity(
-                khataId = id,
-                action = "KHATA_DELETED",
-                entityType = "KHATA",
-                entityId = id,
-                description = "খাতা মুছে ফেলা হয়েছে (ID: $id)"
+    suspend fun setDefaultKhata(id: Long) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val target = khataDao.getKhataById(id)?.takeIf { !it.isDeleted } ?: return@withTransaction
+            khataDao.clearDefaultKhata()
+            khataDao.updateKhata(
+                target.copy(
+                    isDefault = true,
+                    updatedAt = System.currentTimeMillis()
+                )
             )
-        )
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = id,
+                    action = "KHATA_DEFAULT_SET",
+                    entityType = "KHATA",
+                    entityId = id,
+                    description = "ডিফল্ট খাতা নির্ধারণ: ${target.name}"
+                )
+            )
+        }
+    }
+
+    suspend fun deleteKhata(id: Long): Long? = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            if (khataDao.getActiveKhataCount() <= 1) return@withTransaction null
+            val target = khataDao.getKhataById(id)?.takeIf { !it.isDeleted } ?: return@withTransaction null
+            khataDao.softDeleteKhata(id)
+            if (target.isDefault) {
+                khataDao.clearDefaultKhata()
+            }
+            val remainingActive = khataDao.getAllKhatasSync()
+                .filter { !it.isDeleted && it.id != id }
+                .sortedWith(compareByDescending<KhataEntity> { it.isDefault }.thenBy { it.createdAt })
+            val fallback = remainingActive.firstOrNull()
+            if (target.isDefault && fallback != null && !fallback.isDefault) {
+                khataDao.setDefaultKhata(fallback.id)
+            }
+            auditLogDao.insertLog(
+                AuditLogEntity(
+                    khataId = id,
+                    action = "KHATA_DELETED",
+                    entityType = "KHATA",
+                    entityId = id,
+                    description = "খাতা মুছে ফেলা হয়েছে: ${target.name} (ID: $id)"
+                )
+            )
+            fallback?.id
+        }
     }
 
     suspend fun ensureDefaultKhata(defaultName: String = "দোকানের খাতা", businessName: String = "আমার দোকান"): Long = withContext(Dispatchers.IO) {
@@ -108,6 +169,7 @@ class TallyRepository(private val db: AppDatabase) {
 
     // Customers
     fun getCustomers(khataId: Long): Flow<List<CustomerEntity>> = customerDao.getCustomersByKhata(khataId)
+    fun getAllCustomersFlow(): Flow<List<CustomerEntity>> = customerDao.getAllCustomersFlow()
     fun searchCustomers(khataId: Long, query: String): Flow<List<CustomerEntity>> = customerDao.searchCustomers(khataId, query)
     fun getCustomerByIdFlow(id: Long): Flow<CustomerEntity?> = customerDao.getCustomerByIdFlow(id)
 
@@ -196,13 +258,15 @@ class TallyRepository(private val db: AppDatabase) {
     }
 
     suspend fun restoreCustomer(id: Long) = withContext(Dispatchers.IO) {
+        val customer = customerDao.getCustomerById(id)
         customerDao.restoreCustomer(id)
         auditLogDao.insertLog(
             AuditLogEntity(
+                khataId = customer?.khataId,
                 action = "CUSTOMER_RESTORED",
                 entityType = "CUSTOMER",
                 entityId = id,
-                description = "কাস্টমার পুনরুদ্ধার করা হয়েছে (ID: $id)"
+                description = "কাস্টমার পুনরুদ্ধার করা হয়েছে: ${customer?.name ?: "ID: $id"}"
             )
         )
     }
@@ -222,6 +286,7 @@ class TallyRepository(private val db: AppDatabase) {
     }
 
     // Summary & Analytics
+    fun getAllKhataStats(): Flow<List<KhataStatsRow>> = customerDao.getAllKhataStats()
     fun getCustomerBalanceSummary(khataId: Long): Flow<CustomerBalanceSummary> = customerDao.getCustomerBalanceSummary(khataId)
     fun getTransactionSummarySince(khataId: Long, startDate: Long): Flow<TransactionSummaryStats> = transactionDao.getTransactionSummarySince(khataId, startDate)
     fun getTransactionsSince(khataId: Long, startDate: Long): Flow<List<TransactionEntity>> = transactionDao.getTransactionsSince(khataId, startDate)

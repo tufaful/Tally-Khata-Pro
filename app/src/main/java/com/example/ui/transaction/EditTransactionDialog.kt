@@ -437,7 +437,7 @@ fun EditTransactionDialog(
                 OutlinedTextField(
                     value = amountInput,
                     onValueChange = { input ->
-                        amountInput = BanglaUtils.toEnglishDigits(input).filter { it.isDigit() }
+                        amountInput = BanglaUtils.toEnglishDigits(input).filter { it.isDigit() }.take(12)
                     },
                     label = { Text(if (isBangla) "টাকার পরিমাণ *" else "Amount *") },
                     leadingIcon = {
@@ -504,7 +504,7 @@ fun EditTransactionDialog(
                             )
                             OutlinedTextField(
                                 value = unitPriceInput,
-                                onValueChange = { unitPriceInput = BanglaUtils.toEnglishDigits(it).filter { ch -> ch.isDigit() } },
+                                onValueChange = { unitPriceInput = BanglaUtils.toEnglishDigits(it).filter { ch -> ch.isDigit() }.take(12) },
                                 label = { Text(if (isBangla) "একক দর" else "Price", fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
@@ -515,7 +515,7 @@ fun EditTransactionDialog(
                             )
                             OutlinedTextField(
                                 value = discountInput,
-                                onValueChange = { discountInput = BanglaUtils.toEnglishDigits(it).filter { ch -> ch.isDigit() } },
+                                onValueChange = { discountInput = BanglaUtils.toEnglishDigits(it).filter { ch -> ch.isDigit() }.take(12) },
                                 label = { Text(if (isBangla) "ছাড়" else "Discount", fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
@@ -546,7 +546,7 @@ fun EditTransactionDialog(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 TextButton(
-                                    onClick = { amountInput = calculatedTotal.toString() },
+                                    onClick = { amountInput = calculatedTotal.toString().take(12) },
                                     modifier = Modifier.testTag("btn_apply_calculated_amount")
                                 ) {
                                     Text(

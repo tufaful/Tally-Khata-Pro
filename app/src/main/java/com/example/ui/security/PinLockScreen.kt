@@ -10,20 +10,26 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -35,11 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.preferences.PinVerificationResult
 import com.example.domain.model.AppLanguage
 import com.example.domain.utils.BanglaUtils
@@ -49,7 +59,9 @@ import kotlinx.coroutines.delay
 fun PinLockScreen(
     lockoutUntilMs: Long,
     language: AppLanguage,
+    biometricEnabled: Boolean = false,
     onVerifyPin: (pin: String, onResult: (PinVerificationResult) -> Unit) -> Unit,
+    onBiometricSuccess: () -> Unit = {},
     onSuccess: () -> Unit
 ) {
     var enteredPin by remember { mutableStateOf("") }
@@ -60,6 +72,67 @@ fun PinLockScreen(
     var remainingLockSeconds by remember { mutableLongStateOf(0L) }
 
     val isBangla = language == AppLanguage.BANGLA
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val fragmentActivity = remember(context) { context.findFragmentActivity() }
+
+    var biometricAvailability by remember(context) {
+        mutableStateOf(BiometricAuthHelper.checkAvailability(context))
+    }
+    var isBiometricPromptOpen by remember { mutableStateOf(false) }
+    var hasAutoPrompted by remember { mutableStateOf(false) }
+    var biometricInfoMessage by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                biometricAvailability = BiometricAuthHelper.checkAvailability(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val canUseBiometric = biometricEnabled &&
+        biometricAvailability == BiometricAvailability.AVAILABLE &&
+        fragmentActivity != null
+
+    fun triggerBiometricPrompt() {
+        val activity = fragmentActivity ?: return
+        if (isBiometricPromptOpen) return
+        isBiometricPromptOpen = true
+        biometricInfoMessage = null
+        BiometricAuthHelper.authenticate(
+            activity = activity,
+            title = if (isBangla) "টালি খাতা প্রো আনলক করুন" else "Unlock Tally Khata Pro",
+            subtitle = if (isBangla) {
+                "ফিঙ্গারপ্রিন্ট, ফেস আনলক বা ডিভাইস লক ব্যবহার করুন"
+            } else {
+                "Use your fingerprint, face, or device screen lock"
+            },
+            onSuccess = {
+                isBiometricPromptOpen = false
+                enteredPin = ""
+                isError = false
+                remainingAttempts = null
+                onBiometricSuccess()
+            },
+            onError = { isUserCancel, message ->
+                isBiometricPromptOpen = false
+                if (!isUserCancel && message.isNotBlank()) {
+                    biometricInfoMessage = message
+                }
+            }
+        )
+    }
+
+    LaunchedEffect(canUseBiometric) {
+        if (canUseBiometric && !hasAutoPrompted) {
+            hasAutoPrompted = true
+            delay(180L)
+            triggerBiometricPrompt()
+        }
+    }
 
     LaunchedEffect(activeLockoutUntil) {
         while (true) {
@@ -92,6 +165,7 @@ fun PinLockScreen(
                 if (isBangla) "ভুল পিন! আবার চেষ্টা করুন" else "Incorrect PIN! Try again"
             }
         }
+        !biometricInfoMessage.isNullOrBlank() -> biometricInfoMessage!!
         else -> {
             if (isBangla) "আপনার ৪ ডিজিটের পিন কোড দিন" else "Enter your 4-digit PIN"
         }
@@ -260,6 +334,29 @@ fun PinLockScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (canUseBiometric) {
+            Spacer(modifier = Modifier.height(26.dp))
+            FilledTonalButton(
+                onClick = { triggerBiometricPrompt() },
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("pin_biometric_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Fingerprint,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isBangla) "ফিঙ্গারপ্রিন্ট / বায়োমেট্রিক দিয়ে খুলুন" else "Unlock with Biometric",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }

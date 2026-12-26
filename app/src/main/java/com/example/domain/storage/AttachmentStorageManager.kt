@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 
 object AttachmentStorageManager {
 
@@ -27,7 +28,8 @@ object AttachmentStorageManager {
                 "image/webp" -> ".webp"
                 else -> ".jpg"
             }
-            val destFile = File(dir, "txn_img_${System.currentTimeMillis()}$ext")
+            val uniqueToken = UUID.randomUUID().toString().take(8)
+            val destFile = File(dir, "txn_img_${System.currentTimeMillis()}_${uniqueToken}$ext")
 
             var totalBytes = 0L
             context.contentResolver.openInputStream(sourceUri)?.use { input ->

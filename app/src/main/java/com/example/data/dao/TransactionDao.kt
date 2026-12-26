@@ -16,10 +16,10 @@ data class TransactionSummaryStats(
 
 @Dao
 interface TransactionDao {
-    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 ORDER BY date DESC, id DESC")
+    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) ORDER BY date DESC, id DESC")
     fun getTransactionsForKhata(khataId: Long): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 ORDER BY date DESC, id DESC LIMIT :limit")
+    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) ORDER BY date DESC, id DESC LIMIT :limit")
     fun getRecentTransactions(khataId: Long, limit: Int = 15): Flow<List<TransactionEntity>>
 
     @Query("""
@@ -28,11 +28,11 @@ interface TransactionDao {
             COALESCE(SUM(CASE WHEN type = 'CREDIT' THEN amount ELSE 0 END), 0) as totalCredit,
             COALESCE(SUM(CASE WHEN type = 'PAYMENT' THEN amount ELSE 0 END), 0) as totalPayment
         FROM transactions 
-        WHERE khataId = :khataId AND isDeleted = 0 AND date >= :startDate
+        WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND date >= :startDate
     """)
     fun getTransactionSummarySince(khataId: Long, startDate: Long): Flow<TransactionSummaryStats>
 
-    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND date >= :startDate ORDER BY date ASC")
+    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND date >= :startDate ORDER BY date ASC")
     fun getTransactionsSince(khataId: Long, startDate: Long): Flow<List<TransactionEntity>>
 
     @Query("SELECT * FROM transactions WHERE customerId = :customerId AND isDeleted = 0 ORDER BY date DESC, id DESC")
@@ -44,16 +44,16 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
-    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND date >= :startDate AND date <= :endDate ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND date >= :startDate AND date <= :endDate ORDER BY date DESC")
     fun getTransactionsInRange(khataId: Long, startDate: Long, endDate: Long): Flow<List<TransactionEntity>>
 
-    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND date >= :startDate AND date <= :endDate ORDER BY date DESC")
+    @Query("SELECT * FROM transactions WHERE khataId = :khataId AND isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND date >= :startDate AND date <= :endDate ORDER BY date DESC")
     suspend fun getTransactionsInRangeSync(khataId: Long, startDate: Long, endDate: Long): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions WHERE isDeleted = 1 ORDER BY updatedAt DESC")
     fun getTrashTransactions(): Flow<List<TransactionEntity>>
 
-    @Query("SELECT COUNT(*) FROM transactions WHERE isDeleted = 0")
+    @Query("SELECT COUNT(*) FROM transactions WHERE isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND khataId IN (SELECT id FROM khatas WHERE isDeleted = 0)")
     suspend fun getTotalActiveTransactionCount(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -80,7 +80,7 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE isDeleted = 1")
     suspend fun emptyTrash()
 
-    @Query("SELECT * FROM transactions WHERE isDeleted = 0")
+    @Query("SELECT * FROM transactions WHERE isDeleted = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) AND khataId IN (SELECT id FROM khatas WHERE isDeleted = 0)")
     suspend fun getAllActiveTransactionsSync(): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions")

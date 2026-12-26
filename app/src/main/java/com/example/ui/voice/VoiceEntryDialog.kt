@@ -108,7 +108,7 @@ fun VoiceEntryDialog(
         customerWasMatched = parsed.matchedCustomer != null
         detectedNameHint = parsed.detectedCustomerName
         selectedType = parsed.type
-        amountInput = if (parsed.amount > 0L) parsed.amount.toString() else ""
+        amountInput = if (parsed.amount > 0L) parsed.amount.toString().take(12) else ""
         val prefix = if (isBangla) "ভয়েস এন্ট্রি: " else "Voice entry: "
         noteInput = (prefix + parsed.rawText).take(500)
         showConfirmation = true
@@ -481,7 +481,7 @@ fun VoiceEntryDialog(
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { raw ->
-                            amountInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }
+                            amountInput = BanglaUtils.toEnglishDigits(raw).filter { it.isDigit() }.take(12)
                         },
                         label = { Text(if (isBangla) "টাকার পরিমাণ (৳) *" else "Amount (৳) *") },
                         prefix = { Text("৳ ") },
@@ -573,7 +573,10 @@ fun VoiceEntryDialog(
                     it.businessName.contains(q, ignoreCase = true)
             }
         }
-        Dialog(onDismissRequest = { customerDropdownExpanded = false }) {
+        Dialog(onDismissRequest = {
+            customerDropdownExpanded = false
+            customerSearchQuery = ""
+        }) {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -624,7 +627,10 @@ fun VoiceEntryDialog(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
-                        onClick = { customerDropdownExpanded = false },
+                        onClick = {
+                            customerDropdownExpanded = false
+                            customerSearchQuery = ""
+                        },
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Text(if (isBangla) "বন্ধ করুন" else "Close")

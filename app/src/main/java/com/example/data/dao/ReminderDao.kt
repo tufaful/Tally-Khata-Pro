@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ReminderDao {
-    @Query("SELECT * FROM reminders WHERE khataId = :khataId AND completed = 0 ORDER BY dateTime ASC")
+    @Query("SELECT * FROM reminders WHERE khataId = :khataId AND completed = 0 AND customerId IN (SELECT id FROM customers WHERE isDeleted = 0) ORDER BY dateTime ASC")
     fun getPendingReminders(khataId: Long): Flow<List<ReminderEntity>>
 
     @Query("SELECT * FROM reminders WHERE customerId = :customerId ORDER BY dateTime DESC")

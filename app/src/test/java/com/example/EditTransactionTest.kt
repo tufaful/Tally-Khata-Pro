@@ -191,4 +191,51 @@ class EditTransactionTest {
         assertTrue(editLog!!.description.contains("Amount: ৳5000 → ৳7000"))
         assertTrue(editLog.description.contains("Modified:"))
     }
+
+    @Test
+    fun `test soft deleting customer excludes transactions and reminders and restore restores them with audit log`() = runBlocking {
+        val txnId = repository.addTransaction(
+            khataId = khataId,
+            customerId = customerId,
+            type = TransactionType.CREDIT,
+            amount = 2500L,
+            note = "বাকি বিক্রয়"
+        )
+        val reminderId = repository.addReminder(
+            khataId = khataId,
+            customerId = customerId,
+            dateTime = System.currentTimeMillis() + 86_400_000L,
+            note = "তাগাদা"
+        )
+
+        assertEquals(1, repository.getTransactionsForKhata(khataId).first().size)
+        assertEquals(1, repository.getPendingReminders(khataId).first().size)
+        assertEquals(1, db.transactionDao().getTotalActiveTransactionCount())
+        assertEquals(1, db.customerDao().getTotalActiveCustomerCount())
+
+        repository.softDeleteCustomer(customerId)
+
+        assertTrue(repository.getTransactionsForKhata(khataId).first().isEmpty())
+        assertTrue(repository.getRecentTransactions(khataId).first().isEmpty())
+        assertTrue(repository.getPendingReminders(khataId).first().isEmpty())
+        assertEquals(0, db.transactionDao().getTotalActiveTransactionCount())
+        assertEquals(0, db.customerDao().getTotalActiveCustomerCount())
+
+        repository.restoreCustomer(customerId)
+
+        val restoredTxns = repository.getTransactionsForKhata(khataId).first()
+        val restoredReminders = repository.getPendingReminders(khataId).first()
+        assertEquals(1, restoredTxns.size)
+        assertEquals(txnId, restoredTxns.first().id)
+        assertEquals(1, restoredReminders.size)
+        assertEquals(reminderId, restoredReminders.first().id)
+        assertEquals(1, db.transactionDao().getTotalActiveTransactionCount())
+        assertEquals(1, db.customerDao().getTotalActiveCustomerCount())
+
+        val logs = repository.getRecentAuditLogs().first()
+        val restoreLog = logs.find { it.action == "CUSTOMER_RESTORED" && it.entityId == customerId }
+        assertNotNull("Audit log for customer restore must exist", restoreLog)
+        assertEquals(khataId, restoreLog!!.khataId)
+        assertTrue(restoreLog.description.contains("মোঃ রহিম"))
+    }
 }
